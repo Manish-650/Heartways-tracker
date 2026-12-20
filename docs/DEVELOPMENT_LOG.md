@@ -1,0 +1,34 @@
+# Development log
+
+## Milestone 1: Foundation (20 Dec 2026)
+
+**Built**
+- Next.js 16 app with a navy sidebar on desktop, a bottom bar and "More" menu on phones, and a PWA manifest and icons.
+- Supabase schema: profiles/roles, settings, clients, suppliers, products, orders, order items, purchases
+  (per-entry currency + rate snapshot + optional actual INR), shipments + weight allocation, overheads,
+  invoices + lines (seller/buyer snapshots), payments (append-only), invoice series, audit log.
+- Security: RLS on every table; first sign-up = owner, later sign-ups locked until approved; staff "finance"
+  permission for invoices/payments; owner-only settings and audit log; no deletes of financial records;
+  issued invoices frozen; payment edits blocked (reversals instead); users can't change their own access.
+- `save_order` saves an order and all its lines in one transaction and links them to the product catalogue.
+- `issue_invoice` assigns the next number per series + FY under a row lock.
+- Login/sign-up/sign-out, pending-approval page, setup page shown when Supabase isn't connected.
+- Clients (list, search, profile with orders/sales/profit/received/outstanding, archive), Suppliers (list with spend, detail with purchase history), Orders (multi-product form with live GST/IGST preview and weight
+  warnings, detail with landed cost and profit per product, automatic status + audited manual override,
+  cancel/reopen), Settings (company, bank, GST, FY, numbering, series counter), User Management, Dashboard summary cards.
+- Financial engine (`src/lib/finance`): decimal money, weight allocation, currency, landed cost, profit /
+  margin / markup, GST (IGST vs CGST+SGST, discounts, freight), invoice numbering, amount in words (lakh/crore),
+  payment status, order status workflow.
+
+**Tests**
+- 39 finance tests, including the spec's sample order (₹44,300 profit, 73.83% margin, ₹70,800 invoice) and the real invoice 2026-27/M/18 (₹91,568 with IGST ₹13,968).
+- 15 database tests: RLS, owner/staff, concurrent invoice numbering (no duplicates), FY rollover, invoice/payment locks, audit log, atomic order save and rollback.
+- 42-step browser test through the real UI (desktop and mobile).
+
+**Decisions**
+- Next.js Cache Components turned off: every page is private and live.
+- Bank account number/IFSC are not in the seed file (kept out of Git); entered in Settings.
+- Client codes and order numbers are assigned inside the database transaction (no gaps from failed saves).
+
+**Next: Milestone 2**: purchase entry UI (multiple batches, USD/INR, live rate + manual override), product
+link lookup, shipments with weight split and finalise, delivered quantities.
