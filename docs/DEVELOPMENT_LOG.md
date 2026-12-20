@@ -44,3 +44,9 @@ link lookup, shipments with weight split and finalise, delivered quantities.
 - Live check, done in a transaction that was rolled back afterwards: first user = owner and later users locked;
   order ORD-2026-27-001 saved with 2 lines; next invoice issued as 2026-27/M/19; issued invoice locked; client
   can't be deleted; locked staff see nothing and can't save; anonymous visitors are blocked.
+
+### First run on the MacBook (21 Dec 2026)
+- The project is in ~/Projects/heartways-tracker and starts with a double-click on "Start Heartways.command".
+- Owner account created (Manish Kumar). The code is on GitHub at Manish-650/Heartways-tracker.
+- Browser check against the live database: dashboard, clients, the Example Client Pvt Ltd profile, settings (next invoice
+  2026-27/M/19), user management, and the order form preview (₹60,000 + IGST ₹10,800 = ₹70,800, 10 kg). Nothing was saved.
