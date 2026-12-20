@@ -107,34 +107,95 @@ with sync_playwright() as p:
     check("Estimated" in txt, "profit marked Estimated before purchases")
     check("Order Received" in txt or "Procurement Pending" in txt, "status set automatically")
 
-    # 6. Seed purchases + finalised shipment (UI arrives in Milestone 2), then check the profit shown
-    psql(f"""
-      insert into purchases (order_item_id, supplier_name, marketplace, quantity, unit_price, currency, exchange_rate, rate_source)
-        select id, 'Acme Electronics US', 'amazon_com', 3, 50, 'USD', 90, 'manual' from order_items where order_id='{order_id}' and product_name='Product A';
-      insert into purchases (order_item_id, supplier_name, marketplace, quantity, unit_price, currency, exchange_rate)
-        select id, 'Local', 'amazon_in', 2, 100, 'INR', 1 from order_items where order_id='{order_id}' and product_name='Product B';
-      insert into shipments (shipment_no, provider, total_cost_inr, status) values ('SHP-1', 'Agency', 2000, 'draft');
-      insert into shipment_items (shipment_id, order_item_id, quantity, unit_weight_kg)
-        select (select id from shipments where shipment_no='SHP-1'), id, quantity, unit_weight_kg from order_items where order_id='{order_id}';
-    """)
-    page.reload()
-    txt = page.inner_text("main")
-    for label, val in [("purchase A", "₹13,500.00"), ("purchase B", "₹200.00"), ("logistics A", "₹1,200.00"), ("logistics B", "₹800.00"),
-                       ("profit A", "₹15,300.00"), ("profit B", "₹29,000.00"), ("landed", "₹15,700.00"), ("gross profit", "₹44,300.00"), ("margin", "73.83%")]:
-        check(val in txt, f"order page shows {label} {val}")
-    check("Estimated" in txt, "still Estimated while the shipment cost is a draft")
-    check(psql(f"select status from orders where id='{order_id}'") == "fully_purchased", "status updates to Fully Purchased when purchases are complete")
+    # 6. Milestone 2 through the UI: purchases in batches (USD + INR), a shipment, weight split, finalise
+    def record_purchase(product, supplier, qty, price, currency, rate=None, new_supplier=True, market="amazon_com"):
+        page.goto(f"{BASE}/orders/{order_id}")
+        page.locator(f"div[id^=item-]").filter(has_text=product).get_by_role("link", name="Record purchase").click()
+        expect(page.get_by_role("heading", name="Record purchase")).to_be_visible()
+        if new_supplier:
+            page.get_by_label("Supplier", exact=False).first.select_option("")
+            page.get_by_label("New supplier name").fill(supplier)
+        else:
+            page.get_by_label("Supplier", exact=False).first.select_option(label=supplier)
+        page.get_by_label("Marketplace").select_option(market)
+        page.get_by_label("Quantity bought").fill(qty)
+        page.get_by_label("Currency").select_option(currency)
+        page.get_by_label(re.compile("Price per unit")).fill(price)
+        if rate:
+            page.get_by_label(re.compile("Exchange rate")).fill(rate)
+        page.click("button:has-text('Record purchase')")
+        expect(page).to_have_url(re.compile(rf"/orders/{order_id}"))
 
-    # finalise shipment with the stored allocation -> Final
-    psql(f"""
-      update shipment_items si set allocated_cost_inr = case oi.product_name when 'Product A' then 1200 else 800 end
-        from order_items oi where oi.id = si.order_item_id and oi.order_id='{order_id}';
-      update shipments set status='finalised', finalised_at=now() where shipment_no='SHP-1';
-    """)
-    page.reload()
+    # Product A bought in two batches: 2 + 1 units at $50, ₹90/$
+    record_purchase("Product A", "Acme Electronics US", "2", "50", "USD", "90", new_supplier=False)
+    txt = page.inner_text("main")
+    check("Bought 2 of 3" in txt, "first batch: 2 of 3 bought")
+    check("Partially Purchased" in txt, "status: Partially Purchased")
+    record_purchase("Product A", "Acme Electronics US", "1", "50", "USD", "90", new_supplier=False)
+    record_purchase("Product B", "Local Seller", "2", "100", "INR", market="amazon_in")
+    txt = page.inner_text("main")
+    check("Fully Purchased" in txt, "status: Fully Purchased after all batches")
+    check(psql("select count(*) from suppliers where name='Local Seller' and marketplace='amazon_in'") == "1", "new supplier saved from the purchase form")
+    check("₹13,500.00" in txt and "₹200.00" in txt, "purchase costs ₹13,500 and ₹200")
+
+    # USD with missing rate is refused
+    page.goto(f"{BASE}/orders/{order_id}")
+    page.locator("div[id^=item-]").filter(has_text="Product B").get_by_role("link", name="Record purchase").click()
+    page.get_by_label("New supplier name").fill("X")
+    page.get_by_label("Currency").select_option("USD")
+    page.get_by_label(re.compile("Price per unit")).fill("10")
+    page.get_by_label(re.compile("Exchange rate")).fill("0")
+    page.click("button:has-text('Record purchase')")
+    expect(page.get_by_text("Exchange rate must be greater than zero.")).to_be_visible()
+    check(True, "a zero exchange rate is refused")
+
+    # Purchase tracker
+    page.goto(f"{BASE}/purchases")
+    txt = page.inner_text("main")
+    check("₹13,700.00" in txt, "purchase tracker total ₹13,700")
+
+    # Shipment with ₹2,000, both products
+    page.goto(f"{BASE}/logistics/new")
+    page.get_by_label("Logistics company").fill("Agency")
+    page.get_by_label("Total shipping + customs (₹)").fill("2000")
+    page.get_by_label("Status").select_option("in_transit")
+    page.get_by_label("Include Product A").check()
+    page.get_by_label("Include Product B").check()
+    txt = page.inner_text("main form")
+    check("₹1,200.00" in txt and "₹800.00" in txt and "60.0%" in txt, "live split preview 60/40: ₹1,200 / ₹800")
+    page.click("button:has-text('Create shipment')")
+    expect(page).to_have_url(re.compile(r"/logistics/[0-9a-f-]{36}$"))
+    ship_url = page.url
+    check("SHP-2026-27-001" in page.inner_text("main"), "shipment numbered SHP-2026-27-001")
+
+    page.goto(f"{BASE}/orders/{order_id}")
+    txt = page.inner_text("main")
+    check("In Transit" in txt, "order status follows the shipment: In Transit")
+    for label, val in [("logistics A", "₹1,200.00"), ("profit A", "₹15,300.00"), ("profit B", "₹29,000.00"), ("gross profit", "₹44,300.00"), ("margin", "73.83%")]:
+        check(val in txt, f"order page shows {label} {val}")
+    check("Estimated" in txt, "profit stays Estimated until the shipment cost is finalised")
+
+    # Finalise through the UI
+    page.goto(ship_url)
+    page.once("dialog", lambda d: d.accept())
+    page.get_by_role("button", name="Finalise cost").click()
+    expect(page.get_by_text("Cost finalised.")).to_be_visible()
+    check(psql("select string_agg(allocated_cost_inr::text, ',' order by allocated_cost_inr) from shipment_items") == "800.00,1200.00", "finalised split stored: ₹800 + ₹1,200")
+    page.get_by_role("button", name="Mark contents delivered to client").click()
+    expect(page.get_by_text("Marked as delivered")).to_be_visible()
+
+    page.goto(f"{BASE}/orders/{order_id}")
     txt = page.inner_text("main")
     check("₹44,300.00" in txt and "Final" in txt, "profit becomes Final once fully purchased and logistics finalised")
+    check("Delivered" in txt, "status: Delivered after the shipment is handed over")
     page.screenshot(path=f"{SHOTS}/04-order-detail.png", full_page=True)
+
+    # Product lookup handles an unreachable site honestly
+    page.goto(f"{BASE}/orders/new")
+    page.get_by_label("Customer's product link").fill("https://no-such-shop.invalid/item/1")
+    page.get_by_role("button", name="Look up").click()
+    expect(page.get_by_text(re.compile("couldn't be found|Lookup failed|refused"))).to_be_visible()
+    check(page.get_by_label("Product name").input_value() == "", "failed lookup invents nothing")
 
     # 7. Edit order: remove a product that has purchases -> blocked, nothing saved
     page.goto(f"{BASE}/orders/{order_id}/edit")
@@ -145,13 +206,13 @@ with sync_playwright() as p:
 
     # 8. Manual status override is audited
     page.goto(f"{BASE}/orders/{order_id}")
-    page.select_option("select", "in_transit")
+    page.locator("main select").select_option("in_transit")
     page.wait_for_timeout(800)
     check(psql(f"select status||'/'||status_overridden from orders where id='{order_id}'") == "in_transit/true", "manual status override saved")
     check(int(psql(f"select count(*) from audit_log where table_name='orders' and record_id='{order_id}' and new_data->>'status'='in_transit'")) >= 1, "override recorded in the audit log")
-    page.select_option("select", "auto")
+    page.locator("main select").select_option("auto")
     page.wait_for_timeout(800)
-    check(psql(f"select status||'/'||status_overridden from orders where id='{order_id}'") == "fully_purchased/false", "back to automatic: Fully Purchased")
+    check(psql(f"select status||'/'||status_overridden from orders where id='{order_id}'") == "delivered/false", "back to automatic: Delivered")
 
     # 9. Dashboard + client profile figures
     page.goto(f"{BASE}/dashboard")

@@ -12,6 +12,10 @@ import { createClient } from "@/lib/supabase/server";
 import type { Client, Order } from "@/lib/types";
 import { cn, formatDate, marketplaceLabel } from "@/lib/utils";
 import { OrderActions } from "./order-actions";
+import { CancelPurchaseButton, DeliveredEditor } from "./item-controls";
+import { convertPurchase } from "@/lib/finance/currency";
+import { formatUSD } from "@/lib/finance/money";
+import type { Shipment, ShipmentItem } from "@/lib/types";
 
 export default async function OrderPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -36,6 +40,11 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
   const taxType = taxTypeFor(settings.state_code, client.state_code) ?? "inter_state";
   const gst = invoiceTotals(f.items.map((i) => ({ quantity: i.quantity, rate: i.unit_price_inr, gstRate: settings.default_gst_rate })), taxType);
   const missingWeights = f.items.filter((i) => !i.unit_weight_kg);
+  const { data: shipRows } = f.items.length
+    ? await supabase.from("shipment_items").select("*, shipment:shipments(id, shipment_no, status, provider)").in("order_item_id", f.items.map((i) => i.id))
+    : { data: [] };
+  const shipmentsFor = (itemId: string) =>
+    ((shipRows ?? []) as (ShipmentItem & { shipment: Pick<Shipment, "id" | "shipment_no" | "status" | "provider"> })[]).filter((r) => r.order_item_id === itemId);
   const totalWeight = f.items.reduce((a, i) => (i.unit_weight_kg ? a.plus(d(i.quantity).times(i.unit_weight_kg)) : a), d(0));
 
   return (
@@ -85,7 +94,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
       </div>
 
       <Card className="mb-5">
-        <CardHeader title="Products and landed cost" description={`Total shipment weight ${totalWeight.toString()} kg. Purchases and logistics are recorded in Milestone 2.`} />
+        <CardHeader title="Products and landed cost" description={`Total weight ${totalWeight.toString()} kg. Record purchases and deliveries below; logistics costs come from Logistics.`} />
         <div className="divide-y divide-slate-100 md:hidden">
           {f.items.map((item) => {
             const r = p.items.find((x) => x.id === item.id)!;
@@ -175,6 +184,69 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
             })}
           </tbody>
         </Table>
+      </Card>
+
+      <Card className="mb-5">
+        <CardHeader title="Purchases, shipping and delivery" description="Each product can be bought in several batches, from different suppliers and in different currencies." />
+        <div className="divide-y divide-slate-100">
+          {f.items.map((item) => {
+            const r = p.items.find((x) => x.id === item.id)!;
+            const purchases = f.purchases.filter((x) => x.order_item_id === item.id);
+            const ships = shipmentsFor(item.id);
+            return (
+              <div key={item.id} id={`item-${item.id}`} className="space-y-3 px-4 py-4 sm:px-5">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <p className="font-medium text-slate-900">{item.product_name}</p>
+                    <p className={cn("text-xs", r.fullyProcured ? "text-emerald-700" : "text-amber-700")}>
+                      Bought {r.purchasedQty.toString()} of {r.requiredQty.toString()}{r.fullyProcured ? " · fully purchased" : ""}
+                    </p>
+                  </div>
+                  {order.status !== "cancelled" && (
+                    <Link href={`/purchases/new?item=${item.id}`} className={buttonClass(r.fullyProcured ? "secondary" : "primary", "sm")}>Record purchase</Link>
+                  )}
+                </div>
+                {purchases.length > 0 && (
+                  <ul className="space-y-1.5 text-sm">
+                    {purchases.map((pu) => {
+                      const c = convertPurchase({ quantity: pu.quantity, unitPrice: pu.unit_price, currency: pu.currency, exchangeRate: pu.exchange_rate, actualInr: pu.amount_inr_actual });
+                      return (
+                        <li key={pu.id} className={cn("flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-lg bg-slate-50 px-3 py-2", pu.status === "cancelled" && "opacity-50 line-through")}>
+                          <span>
+                            {formatDate(pu.purchase_date)} · {pu.supplier_name || "—"} · {d(pu.quantity).toString()} × {pu.currency === "USD" ? `${formatUSD(pu.unit_price)} @ ₹${d(pu.exchange_rate).toString()}` : formatINR(pu.unit_price)}
+                          </span>
+                          <span className="flex items-center gap-3">
+                            <Money value={c.costInr} className="font-medium" />
+                            {c.usesActualInr && <Badge>actual ₹</Badge>}
+                            <Badge tone={pu.status === "received" ? "green" : pu.status === "cancelled" ? "red" : "orange"}>{pu.status}</Badge>
+                            {pu.status !== "cancelled" && (
+                              <>
+                                <Link href={`/purchases/${pu.id}`} className="text-xs text-navy-700 hover:underline">Edit</Link>
+                                <CancelPurchaseButton id={pu.id} />
+                              </>
+                            )}
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+                {ships.length > 0 && (
+                  <p className="text-xs text-slate-600">
+                    Shipped in:{" "}
+                    {ships.map((sh, k) => (
+                      <span key={sh.shipment_id}>
+                        {k > 0 && ", "}
+                        <Link href={`/logistics/${sh.shipment.id}`} className="text-navy-700 underline">{sh.shipment.shipment_no}</Link> ({d(sh.quantity).toString()} units, {sh.shipment.status === "finalised" ? `${formatINR(sh.allocated_cost_inr)} logistics` : sh.shipment.status.replace("_", " ")})
+                      </span>
+                    ))}
+                  </p>
+                )}
+                {order.status !== "cancelled" && <DeliveredEditor itemId={item.id} delivered={d(item.delivered_qty).toString()} required={d(item.quantity).toString()} />}
+              </div>
+            );
+          })}
+        </div>
       </Card>
 
       <div className="grid gap-5 lg:grid-cols-2">

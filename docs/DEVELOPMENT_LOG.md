@@ -55,3 +55,36 @@ link lookup, shipments with weight split and finalise, delivered quantities.
 - The repository is public: client contact details and GSTINs were replaced with fictional examples throughout
   the history. Real data lives only in the Supabase database.
 - Commits are authored by Manish Kumar, with Claude credited as co-author.
+
+## Milestone 2: Procurement and logistics (21 Dec 2026)
+
+**Built**
+- **Purchases:** record any number of purchase entries per product. Each has its own supplier (pick one or type a
+  new one, which is saved to Suppliers), marketplace, link, date, quantity, price, currency (USD/INR) and locked
+  exchange rate. There's an optional "rupees actually charged" field for card forex fees, plus supplier delivery
+  status and dates. Purchases are cancelled, never deleted. Edits are audited.
+- **Exchange rate:** a "Get rate" button fills the free central-bank reference USD→INR rate for the purchase date
+  (Frankfurter). You can always type your own; the rate's source and date are stored with the purchase.
+- **Purchase Tracker:** "Still to buy" list for open orders, all purchases with filters (status, currency,
+  supplier, dates) and totals in rupees.
+- **Product link lookup:** reads a page's public title, image and description and fills empty fields only. It
+  never invents anything. Sites that block lookups (often Amazon) show a clear message. Private-network
+  addresses are refused, including after redirects.
+- **Logistics:** shipments numbered SHP-2026-27-###. A shipment can hold products from several orders. Each line has
+  its own quantity and weight. The weight split preview updates as you type and missing weights are flagged.
+  - Statuses: Planning → In transit → Arrived → Cost finalised.
+  - Finalising splits the cost with the tested finance engine; the database refuses a split that doesn't add up
+    exactly, then locks it. Only the owner can reopen a finalised shipment (audited).
+  - "Mark contents delivered to client" can only count once.
+- **Deliveries:** delivered quantity per product on the order page. Order status now follows purchases,
+  shipments and deliveries automatically.
+
+**Tests**
+- 56 unit + database tests (new: shipment numbering, a split that doesn't add up is refused, a missing line is
+  refused, missing weights block finalising, finalised shipments are locked, only the owner can reopen).
+- Browser test, now 50 checks: the full flow through the screens. Product A bought in two USD batches, Product B in
+  INR with a new supplier, a zero exchange rate refused, purchase tracker ₹13,700, shipment ₹2,000 preview split
+  ₹1,200/₹800, status In Transit, then finalise, which makes profit Final at ₹44,300 and 73.83%, then delivered.
+  A failed link lookup invents nothing.
+- Live Supabase check, rolled back afterwards: purchases ₹13,700, SHP-2026-27-001, wrong split refused, finalised
+  split locked, profit ₹44,300.

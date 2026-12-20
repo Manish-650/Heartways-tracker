@@ -126,6 +126,8 @@ export interface Shipment {
   actual_arrival_date: string | null;
   status: "draft" | "in_transit" | "arrived" | "finalised";
   notes: string | null;
+  finalised_at?: string | null;
+  delivered_at?: string | null;
 }
 
 export interface CompanySettings {

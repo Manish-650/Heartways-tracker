@@ -9,6 +9,7 @@ import type { ActionState } from "@/lib/forms";
 import type { Client, Order, OrderItem } from "@/lib/types";
 import { cn, MARKETPLACES } from "@/lib/utils";
 import { saveOrder } from "./actions";
+import { lookupProductAction } from "../purchases/actions";
 
 interface Line {
   key: string;
@@ -27,6 +28,7 @@ interface Line {
   expected_delivery_date: string;
   notes: string;
   open: boolean;
+  lookup?: { busy: boolean; msg?: string; ok?: boolean };
 }
 
 let counter = 0;
@@ -111,6 +113,28 @@ export function OrderForm({
     return { inv, weight, missingWeight };
   }, [lines, taxType, defaultGstRate]);
 
+  async function lookup(l: Line) {
+    if (!l.product_url) return;
+    update(l.key, { lookup: { busy: true } });
+    const r = await lookupProductAction(l.product_url);
+    setLines((ls) =>
+      ls.map((x) =>
+        x.key !== l.key
+          ? x
+          : {
+              ...x,
+              // Only fill empty fields: never overwrite what the person typed, never invent anything.
+              product_name: x.product_name || r.title || "",
+              image_url: x.image_url || r.image || "",
+              description: x.description || r.description || "",
+              marketplace: x.marketplace || r.marketplace,
+              product_id: x.product_name ? x.product_id : null,
+              lookup: { busy: false, ok: r.ok, msg: r.ok ? "Details filled in from the page. Check them." : r.message },
+            },
+      ),
+    );
+  }
+
   const update = (key: string, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   const move = (idx: number, dir: -1 | 1) =>
     setLines((ls) => {
@@ -128,7 +152,7 @@ export function OrderForm({
     notes,
     quotation_confirmed: confirmed,
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    items: lines.map(({ key, open, ...l }) => ({
+    items: lines.map(({ key, open, lookup: lookupState, ...l }) => ({
       ...l,
       marketplace: l.marketplace || null,
       unit_weight_kg: l.unit_weight_kg || null,
@@ -209,9 +233,19 @@ export function OrderForm({
               </div>
               {(l.open || hasErr) && (
                 <CardBody className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                  <Field label="Customer's product link" error={err("product_url")} className="sm:col-span-2" hint="Automatic title/image lookup arrives in Milestone 2.">
-                    <Input type="url" value={l.product_url} onChange={(e) => update(l.key, { product_url: e.target.value })} placeholder="https://www.amazon.com/…" />
+                  <Field label="Customer's product link" error={err("product_url")} className="sm:col-span-2" hint={l.lookup?.msg ?? "Paste the link and press Look up to fill in the name and picture."}>
+                    <div className="flex gap-2">
+                      <Input type="url" value={l.product_url} onChange={(e) => update(l.key, { product_url: e.target.value, lookup: undefined })} placeholder="https://www.amazon.com/…" />
+                      <Button type="button" variant="secondary" disabled={!l.product_url || l.lookup?.busy} onClick={() => lookup(l)}>
+                        {l.lookup?.busy ? "Looking…" : "Look up"}
+                      </Button>
+                    </div>
                   </Field>
+                  {l.image_url && (
+                    <div className="sm:col-span-2 lg:col-span-4">
+                      <img src={l.image_url} alt="" className="h-20 w-20 rounded-lg border border-slate-200 object-contain" />
+                    </div>
+                  )}
                   <Field label="Product name" required error={err("product_name")} className="sm:col-span-2">
                     <Input value={l.product_name} onChange={(e) => update(l.key, { product_name: e.target.value, product_id: null })} required />
                   </Field>

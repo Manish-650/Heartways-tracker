@@ -268,4 +268,44 @@ run("database schema", () => {
     await expect(as(OWNER, (c) => c.query("select public.save_order(null, $1)", [{ client_id: clientId, items: [] }]))).rejects.toThrow(/at least one product/);
     await expect(as(null, (c) => c.query("select public.save_order(null, $1)", [{ client_id: clientId, items: [{}] }]))).rejects.toThrow(/Not allowed/);
   });
+
+  it("shipments: numbered automatically, saved atomically, split must reconcile, finalised is locked", async () => {
+    const items = await as(OWNER, async (c) =>
+      (await c.query("select distinct on (product_name) id, quantity, unit_weight_kg from order_items where product_name in ('Product A','Product C') order by product_name, created_at")).rows);
+    const payload = {
+      provider: "Agency", total_cost_inr: 1000, shipment_date: "2026-12-21", status: "in_transit",
+      items: items.map((i) => ({ order_item_id: i.id, quantity: i.quantity, unit_weight_kg: i.unit_weight_kg ?? 1 })),
+    };
+    const sid = await as(OWNER, async (c) => (await c.query("select public.save_shipment(null, $1) id", [payload])).rows[0].id, { commit: true });
+    const no = await as(OWNER, async (c) => (await c.query("select shipment_no from shipments where id=$1", [sid])).rows[0].shipment_no);
+    expect(no).toBe("SHP-2026-27-001");
+
+    // wrong total rejected, nothing saved
+    const bad = items.map((i, k) => ({ order_item_id: i.id, allocated_cost_inr: k === 0 ? 600 : 300 }));
+    await expect(as(OWNER, (c) => c.query("select public.finalise_shipment($1, $2)", [sid, JSON.stringify(bad)]))).rejects.toThrow(/does not add up/);
+    // missing a line rejected
+    await expect(as(OWNER, (c) => c.query("select public.finalise_shipment($1, $2)", [sid, JSON.stringify([{ order_item_id: items[0].id, allocated_cost_inr: 1000 }])]))).rejects.toThrow(/every product/);
+
+    const good = items.map((i, k) => ({ order_item_id: i.id, allocated_cost_inr: k === 0 ? 700 : 300 }));
+    await as(OWNER, (c) => c.query("select public.finalise_shipment($1, $2)", [sid, JSON.stringify(good)]), { commit: true });
+    const st = await as(OWNER, async (c) => (await c.query("select status from shipments where id=$1", [sid])).rows[0].status);
+    expect(st).toBe("finalised");
+
+    // locked: no direct edits, no re-save, no line deletes
+    await expect(as(OWNER, (c) => c.query("update shipment_items set allocated_cost_inr = 1 where shipment_id=$1", [sid]))).rejects.toThrow(/finalised/);
+    await expect(as(OWNER, (c) => c.query("select public.save_shipment($1, $2)", [sid, payload]))).rejects.toThrow(/already finalised/);
+
+    // staff can't reopen; owner can, which clears the split
+    await expect(as(STAFF, (c) => c.query("select public.reopen_shipment($1)", [sid]))).rejects.toThrow(/Only the owner/);
+    await as(OWNER, (c) => c.query("select public.reopen_shipment($1)", [sid]), { commit: true });
+    const after = await as(OWNER, async (c) => (await c.query("select s.status, count(si.allocated_cost_inr)::int n from shipments s join shipment_items si on si.shipment_id=s.id where s.id=$1 group by s.status", [sid])).rows[0]);
+    expect(after).toEqual({ status: "arrived", n: 0 });
+  });
+
+  it("shipments need weights before finalising", async () => {
+    const item = await as(OWNER, async (c) => (await c.query("select id from order_items where product_name='Product C' limit 1")).rows[0].id);
+    const sid = await as(OWNER, async (c) =>
+      (await c.query("select public.save_shipment(null, $1) id", [{ provider: "X", total_cost_inr: 100, items: [{ order_item_id: item, quantity: 1, unit_weight_kg: null }] }])).rows[0].id, { commit: true });
+    await expect(as(OWNER, (c) => c.query("select public.finalise_shipment($1, $2)", [sid, JSON.stringify([{ order_item_id: item, allocated_cost_inr: 100 }])]))).rejects.toThrow(/needs a weight/);
+  });
 });

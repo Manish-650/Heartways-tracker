@@ -11,6 +11,11 @@ if ! command -v npm >/dev/null 2>&1; then
   exit 1
 fi
 echo "Node $(node -v) found."
+# Get the latest version from GitHub (only when this folder is a git clone; your data is in Supabase, not here).
+if [ -d .git ] && command -v git >/dev/null 2>&1; then
+  echo "Checking GitHub for updates…"
+  git pull --ff-only --quiet && echo "Up to date." || echo "Couldn't update (offline?). Starting the version you have."
+fi
 if [ ! -d node_modules ] || [ package-lock.json -nt node_modules ]; then
   echo "Installing (first time only, takes a minute)…"
   npm install --no-audit --no-fund || { read -p "Install failed. Press Enter to close…"; exit 1; }
