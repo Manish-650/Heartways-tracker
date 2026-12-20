@@ -1,5 +1,3 @@
--- Supabase grants these by default on the public schema; replicate for local tests.
+-- Mirror a new Supabase project, which grants the API roles nothing on tables. The migrations must grant what the
+-- app needs (see 20261220000004_grants.sql); if they don't, the tests fail here just as the live app would.
 grant usage on schema public to authenticated, anon;
-grant select, insert, update, delete on all tables in schema public to authenticated;
-grant usage, select on all sequences in schema public to authenticated;
-grant execute on all functions in schema public to authenticated;

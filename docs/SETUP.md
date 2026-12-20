@@ -1,5 +1,9 @@
 # Setup: connect your free Supabase database
 
+> **Heartways status (20 Dec 2026):** steps 1–2 are done. The live project is `Heartways`
+> (`rqjdpuedizybcqyhqvej`) and has all 4 migrations and the seed data. `.env.local` is in the delivered zip.
+> Still to do: steps 3, 5 and 6.
+
 Takes about 10 minutes. Everything here is on free plans.
 
 ## 1. Create the Supabase project

@@ -32,3 +32,15 @@
 
 **Next: Milestone 2**: purchase entry UI (multiple batches, USD/INR, live rate + manual override), product
 link lookup, shipments with weight split and finalise, delivered quantities.
+
+### Live database (20 Dec 2026)
+- Applied migrations 1–4 and the seed to the Supabase project `Heartways` through the Supabase connection.
+- Supabase advisors: fixed functions callable over the API, search_path on trigger functions, profile policy
+  performance, overlapping policies and missing foreign-key indexes (migration 3). The remaining warnings are
+  intentional: five functions that signed-in users may call; each checks access itself.
+- The live test found that new Supabase projects grant no table privileges to signed-in users, which would have
+  broken every page. Migration 4 grants them explicitly. Local tests now copy a bare project, so the same
+  gap would fail the tests.
+- Live check, done in a transaction that was rolled back afterwards: first user = owner and later users locked;
+  order ORD-2026-27-001 saved with 2 lines; next invoice issued as 2026-27/M/19; issued invoice locked; client
+  can't be deleted; locked staff see nothing and can't save; anonymous visitors are blocked.
