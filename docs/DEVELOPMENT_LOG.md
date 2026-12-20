@@ -21,7 +21,7 @@
   payment status, order status workflow.
 
 **Tests**
-- 39 finance tests, including the spec's sample order (₹44,300 profit, 73.83% margin, ₹70,800 invoice) and the real invoice 2026-27/M/18 (₹91,568 with IGST ₹13,968).
+- 39 finance tests, including the spec's sample order (₹44,300 profit, 73.83% margin, ₹70,800 invoice) and a real past invoice (₹91,568 with IGST ₹13,968).
 - 15 database tests: RLS, owner/staff, concurrent invoice numbering (no duplicates), FY rollover, invoice/payment locks, audit log, atomic order save and rollback.
 - 42-step browser test through the real UI (desktop and mobile).
 
@@ -50,3 +50,8 @@ link lookup, shipments with weight split and finalise, delivered quantities.
 - Owner account created (Manish Kumar). The code is on GitHub at Manish-650/Heartways-tracker.
 - Browser check against the live database: dashboard, clients, the Example Client Pvt Ltd profile, settings (next invoice
   2026-27/M/19), user management, and the order form preview (₹60,000 + IGST ₹10,800 = ₹70,800, 10 kg). Nothing was saved.
+
+### Repository hygiene (21 Dec 2026)
+- The repository is public: client contact details and GSTINs were replaced with fictional examples throughout
+  the history. Real data lives only in the Supabase database.
+- Commits are authored by Manish Kumar, with Claude credited as co-author.

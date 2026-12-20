@@ -16,7 +16,8 @@ Takes about 10 minutes. Everything here is on free plans.
 2. Open `supabase/setup-all.sql` from this repository, copy all of it, paste, press **Run**.
 3. You should see "Success. No rows returned". Run it only once.
 
-It creates every table, the security rules, the audit log, your company details from invoice 2026-27/M/18,
+It creates every table, the security rules, the audit log and fictional example data (this repository is public;
+enter your real company, bank and client details in the app afterwards),
 Example Client Pvt Ltd as the first client, and the M series continuing from 18 (next invoice: 2026-27/M/19).
 
 ## 3. Auth settings
