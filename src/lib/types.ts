@@ -81,6 +81,7 @@ export interface OrderItem {
   unit_weight_kg: string | null;
   expected_delivery_date: string | null;
   delivered_qty: string;
+  no_logistics?: boolean;
   notes: string | null;
 }
 

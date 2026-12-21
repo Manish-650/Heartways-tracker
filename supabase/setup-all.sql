@@ -1055,6 +1055,14 @@ create index if not exists shipments_status_idx on public.shipments (status);
 -- When the shipment's contents were handed to the client (prevents counting the same delivery twice).
 alter table public.shipments add column if not exists delivered_at timestamptz;
 
+-- ===== supabase/migrations/20261221000006_profit.sql =====
+-- Milestone 3: products delivered without the logistics company (e.g. bought on Amazon.in and sent straight to the
+-- client). Their shipping cost is final at ₹0 unless they're later put in a shipment.
+alter table public.order_items add column if not exists no_logistics boolean not null default false;
+
+-- Overheads are reported by date.
+create index if not exists overheads_date_idx on public.overheads (expense_date);
+
 -- ===== supabase/seed.sql =====
 -- Example starting data for a NEW, empty database. It is fictional on purpose: this repository is public.
 -- Your real company details, bank details and clients are entered in the app (Settings, Clients) and live only

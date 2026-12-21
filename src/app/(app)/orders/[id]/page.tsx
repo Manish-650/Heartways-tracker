@@ -12,6 +12,10 @@ import { createClient } from "@/lib/supabase/server";
 import type { Client, Order } from "@/lib/types";
 import { cn, formatDate, marketplaceLabel } from "@/lib/utils";
 import { OrderActions } from "./order-actions";
+import { NoLogisticsToggle } from "./no-logistics";
+import { OverheadForm, OverheadList, type OverheadRow } from "@/components/overheads";
+import { can, getProfile } from "@/lib/auth";
+import { todayISO } from "@/lib/utils";
 import { CancelPurchaseButton, DeliveredEditor } from "./item-controls";
 import { convertPurchase } from "@/lib/finance/currency";
 import { formatUSD } from "@/lib/finance/money";
@@ -39,7 +43,12 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
   const p = f.profit;
   const taxType = taxTypeFor(settings.state_code, client.state_code) ?? "inter_state";
   const gst = invoiceTotals(f.items.map((i) => ({ quantity: i.quantity, rate: i.unit_price_inr, gstRate: settings.default_gst_rate })), taxType);
-  const missingWeights = f.items.filter((i) => !i.unit_weight_kg);
+  const missingWeights = f.items.filter((i) => !i.unit_weight_kg && !i.no_logistics);
+  const [{ data: ohRows }, profile] = await Promise.all([
+    supabase.from("overheads").select("*").eq("order_id", order.id).order("expense_date"),
+    getProfile(),
+  ]);
+  const canFinance = profile ? can(profile, "finance") : false;
   const { data: shipRows } = f.items.length
     ? await supabase.from("shipment_items").select("*, shipment:shipments(id, shipment_no, status, provider)").in("order_item_id", f.items.map((i) => i.id))
     : { data: [] };
@@ -122,6 +131,8 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
                   <dd className="text-right"><Money value={r.logisticsInr} /></dd>
                   <dt className="text-slate-500">Landed / unit</dt>
                   <dd className="text-right">{r.landedCostPerUnit ? <Money value={r.landedCostPerUnit} /> : "—"}</dd>
+                  <dt className="text-slate-500">Profit / unit · markup</dt>
+                  <dd className="text-right">{r.profitPerUnit ? <Money value={r.profitPerUnit} profit /> : "—"} · {formatPct(r.markupPct)}</dd>
                   <dt className="text-slate-500">Weight / unit</dt>
                   <dd className="text-right">{item.unit_weight_kg ? `${d(item.unit_weight_kg).toString()} kg` : <Badge tone="orange">Missing</Badge>}</dd>
                 </dl>
@@ -145,8 +156,10 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
               <Th className="text-right">Purchase cost</Th>
               <Th className="text-right">Logistics</Th>
               <Th className="text-right">Landed / unit</Th>
+              <Th className="text-right">Profit / unit</Th>
               <Th className="text-right">Profit</Th>
               <Th className="text-right">Margin</Th>
+              <Th className="text-right">Markup</Th>
             </tr>
           </thead>
           <tbody>
@@ -172,13 +185,15 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
                   </Td>
                   <Td className="text-right tabular-nums">{d(item.quantity).toString()} {item.uom}</Td>
                   <Td className="text-right"><Money value={item.unit_price_inr} /></Td>
-                  <Td className="text-right tabular-nums">{item.unit_weight_kg ? `${d(item.unit_weight_kg).toString()} kg` : <Badge tone="orange">Missing</Badge>}</Td>
+                  <Td className="text-right tabular-nums">{item.unit_weight_kg ? `${d(item.unit_weight_kg).toString()} kg` : item.no_logistics ? "—" : <Badge tone="orange">Missing</Badge>}</Td>
                   <Td className={cn("text-right tabular-nums", !r.fullyProcured && "text-amber-700")}>{r.purchasedQty.toString()} / {r.requiredQty.toString()}</Td>
                   <Td className="text-right"><Money value={r.purchaseCostInr} /></Td>
                   <Td className="text-right"><Money value={r.logisticsInr} /></Td>
                   <Td className="text-right">{r.landedCostPerUnit ? <Money value={r.landedCostPerUnit} /> : "—"}</Td>
+                  <Td className="text-right">{r.profitPerUnit ? <Money value={r.profitPerUnit} profit /> : "—"}</Td>
                   <Td className="text-right"><Money value={r.grossProfit} profit /></Td>
                   <Td className="text-right tabular-nums">{formatPct(r.marginPct)}</Td>
+                  <Td className="text-right tabular-nums">{formatPct(r.markupPct)}</Td>
                 </tr>
               );
             })}
@@ -242,11 +257,20 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
                     ))}
                   </p>
                 )}
+                {ships.length === 0 && order.status !== "cancelled" && <NoLogisticsToggle itemId={item.id} value={Boolean(item.no_logistics)} />}
                 {order.status !== "cancelled" && <DeliveredEditor itemId={item.id} delivered={d(item.delivered_qty).toString()} required={d(item.quantity).toString()} />}
               </div>
             );
           })}
         </div>
+      </Card>
+
+      <Card className="mb-5">
+        <CardHeader title="Other costs for this order" description="Packaging, courier to the client, bank charges… These reduce net profit, not gross profit." />
+        <CardBody className="space-y-4">
+          <OverheadList rows={(ohRows ?? []) as OverheadRow[]} canEdit={canFinance} />
+          {canFinance && order.status !== "cancelled" && <OverheadForm orderId={order.id} today={todayISO()} />}
+        </CardBody>
       </Card>
 
       <div className="grid gap-5 lg:grid-cols-2">

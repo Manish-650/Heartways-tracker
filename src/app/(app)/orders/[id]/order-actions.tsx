@@ -61,6 +61,7 @@ export function OrderActions({
         <Select
           value={overridden ? status : "auto"}
           disabled={pending}
+          aria-label="Order status"
           onChange={(e) => start(() => overrideStatus(orderId, e.target.value))}
           className="h-9"
         >

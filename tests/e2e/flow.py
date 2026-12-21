@@ -206,11 +206,11 @@ with sync_playwright() as p:
 
     # 8. Manual status override is audited
     page.goto(f"{BASE}/orders/{order_id}")
-    page.locator("main select").select_option("in_transit")
+    page.get_by_label("Order status").select_option("in_transit")
     page.wait_for_timeout(800)
     check(psql(f"select status||'/'||status_overridden from orders where id='{order_id}'") == "in_transit/true", "manual status override saved")
     check(int(psql(f"select count(*) from audit_log where table_name='orders' and record_id='{order_id}' and new_data->>'status'='in_transit'")) >= 1, "override recorded in the audit log")
-    page.locator("main select").select_option("auto")
+    page.get_by_label("Order status").select_option("auto")
     page.wait_for_timeout(800)
     check(psql(f"select status||'/'||status_overridden from orders where id='{order_id}'") == "delivered/false", "back to automatic: Delivered")
 
@@ -237,6 +237,57 @@ with sync_playwright() as p:
     page.click("button:has-text('Save settings')")
     expect(page.get_by_text("Settings saved.")).to_be_visible()
     check(psql("select bank_ifsc from company_settings") == "ABCD0123456", "settings saved after fixing IFSC")
+
+    # 10b. Milestone 3: other costs, net profit, a no-shipping product, Profit & Analytics
+    page.goto(f"{BASE}/orders/{order_id}")
+    oh = page.locator("div.rounded-xl").filter(has_text="Other costs for this order")
+    oh.get_by_label("What for").fill("Bubble wrap and box")
+    oh.get_by_label("Amount (₹)").fill("500")
+    oh.get_by_role("button", name="Add cost").click()
+    expect(page.get_by_text("Cost added.")).to_be_visible()
+    page.reload()
+    txt = page.inner_text("main")
+    check("₹44,300.00" in txt and "₹43,800.00" in txt, "order overhead ₹500: gross ₹44,300 stays, net ₹43,800")
+    check("₹5,100.00" in txt and "104.08%" in txt, "profit per unit ₹5,100 and markup 104.08% shown for Product A")
+
+    # second order: bought in India, sent straight to the client
+    page.goto(f"{BASE}/orders/new")
+    page.select_option("main select >> nth=0", label="Example Client Pvt Ltd (M)")
+    card = page.locator("main form > div.space-y-3 > div").nth(0)
+    card.get_by_label("Product name").fill("Local Cable")
+    card.get_by_label("Quantity").fill("1")
+    card.get_by_label("Quoted price / unit (₹, ex-GST)").fill("1000")
+    page.click("button:has-text('Create order')")
+    expect(page).to_have_url(re.compile(r"/orders/[0-9a-f-]{36}$"))
+    order2 = page.url.rsplit("/", 1)[1]
+    page.get_by_role("link", name="Record purchase").click()
+    page.get_by_label("New supplier name").fill("Local Seller 2")
+    page.get_by_label("Marketplace").select_option("amazon_in")
+    page.get_by_label("Currency").select_option("INR")
+    page.get_by_label(re.compile("Price per unit")).fill("400")
+    page.click("button:has-text('Record purchase')")
+    expect(page).to_have_url(re.compile(rf"/orders/{order2}"))
+    check("Estimated" in page.inner_text("main"), "unshipped product: Estimated until told there's no shipping cost")
+    page.get_by_label(re.compile("No shipping cost")).check()
+    page.wait_for_timeout(800)
+    page.reload()
+    txt = page.inner_text("main")
+    check("Final" in txt and "₹600.00" in txt, "no-shipping product: Final, profit ₹600")
+
+    # Analytics: general cost + totals
+    page.goto(f"{BASE}/analytics")
+    gen = page.locator("div.rounded-xl").filter(has_text="General business costs").last
+    gen.get_by_label("Category").select_option("Professional fees (CA, legal)")
+    gen.get_by_label("What for").fill("CA fees")
+    gen.get_by_label("Amount (₹)").fill("1000")
+    gen.get_by_role("button", name="Add cost").click()
+    expect(page.get_by_text("Cost added.")).to_be_visible()
+    page.reload()
+    txt = page.inner_text("main")
+    check("₹61,000.00" in txt, "analytics: sales ₹61,000 across both orders")
+    check("₹44,900.00" in txt, "analytics: actual gross ₹44,900 (44,300 + 600)")
+    check("₹43,400.00" in txt, "analytics: net ₹43,400 (44,900 − 500 order cost − 1,000 general)")
+    page.screenshot(path=f"{SHOTS}/11-analytics.png", full_page=True)
 
     # 11. Mobile layout
     m = browser.new_page(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True)

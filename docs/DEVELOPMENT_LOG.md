@@ -88,3 +88,33 @@ link lookup, shipments with weight split and finalise, delivered quantities.
   A failed link lookup invents nothing.
 - Live Supabase check, rolled back afterwards: purchases ₹13,700, SHP-2026-27-001, wrong split refused, finalised
   split locked, profit ₹44,300.
+
+## Milestone 3: Financial engine (21 Dec 2026)
+
+**Built**
+- All order cost maths moved into one pure, unit-tested function (`src/lib/finance/order-financials.ts`). Pages
+  only load rows and display the results.
+- **Fixed: partly shipped products.** A product's shipping cost is final only when every unit it needs has
+  travelled in finalised shipments. Before, 6 of 10 units shipped counted as final.
+- **New: "No shipping cost" per product** for things bought in India and delivered without the logistics
+  company. They become Final at ₹0 shipping. The switch is ignored once the product is put in a shipment.
+- **Missing weights:** the shipment's cost is shared between its orders as a clearly flagged placeholder, so
+  profit is never overstated, and the total is never lost or counted twice.
+- **Other costs (overheads):** per order (packaging, courier to client, bank charges…) and general business costs
+  (CA fees, subscriptions…). They reduce net profit, never gross. They can be cancelled but not deleted, and
+  need the finance permission.
+- **Order page:** profit per unit and markup for every product (desktop table and phone cards), an "Other costs"
+  section, and net profit.
+- **Profit & Analytics page:** sales, landed cost, actual vs estimated gross profit, order and general costs, and net
+  profit with margins. It has a profit-by-order table, filters (dates, client, basis) and defaults to the current
+  financial year.
+
+**Tests**
+- 68 unit + database tests (new: spec order final vs estimated, no-shipping products, the flag ignored once
+  shipped, partial shipments, one product across two shipments, one shipment across two orders, missing-weight
+  placeholder adds up exactly, overheads, business totals, a loss-making order).
+- Browser test, now 57 checks. New: order cost ₹500 gives net ₹43,800 while gross stays ₹44,300; profit per unit
+  ₹5,100 and markup 104.08%; a locally bought product marked "No shipping cost" becomes Final with ₹600 profit;
+  Analytics shows sales ₹61,000, actual gross ₹44,900, and net ₹43,400 after a ₹1,000 general cost.
+- Fixed during testing: the "No shipping cost" checkbox didn't respond until the server replied; the order
+  status dropdown now has an accessible name.
