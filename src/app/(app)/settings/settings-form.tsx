@@ -1,4 +1,5 @@
 "use client";
+import { ImageField } from "@/components/image-field";
 import { ActionForm } from "@/components/action-form";
 import { useActionState } from "react";
 import { Alert, Button, Card, CardBody, CardHeader, Field, Input, Select, Textarea } from "@/components/ui";
@@ -36,8 +37,12 @@ export function SettingsForm({ s }: { s: CompanySettings }) {
           <Field label="PAN" error={fe.pan}><Input name="pan" defaultValue={t("pan")} className="uppercase" maxLength={10} /></Field>
           <Field label="Phone" error={fe.phone}><Input name="phone" defaultValue={t("phone")} /></Field>
           <Field label="Email" error={fe.email}><Input name="email" type="email" defaultValue={t("email")} /></Field>
-          <Field label="Logo image link" error={fe.logo_url} hint="Optional. Upload support comes with invoices."><Input name="logo_url" defaultValue={t("logo_url")} /></Field>
-          <Field label="Signature / stamp image link" error={fe.signature_url} hint="Optional."><Input name="signature_url" defaultValue={t("signature_url")} /></Field>
+          <Field label="Company stamp / signature" error={fe.signature_url} hint="Printed above “Authorized Signatory” on invoices.">
+            <ImageField name="signature_url" defaultValue={t("signature_url")} label="company stamp" />
+          </Field>
+          <Field label="Logo" error={fe.logo_url} hint="Optional. Shown at the top of invoices, beside your company name.">
+            <ImageField name="logo_url" defaultValue={t("logo_url")} label="logo" />
+          </Field>
         </CardBody>
       </Card>
       <Card>

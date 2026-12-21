@@ -73,9 +73,10 @@ export function InvoicePdf({ v }: { v: InvoiceView }) {
       <Page size="A4" orientation="landscape" style={st.page}>
         {(v.draft || v.cancelled) && <Text style={st.watermark} fixed>{v.cancelled ? "CANCELLED" : "DRAFT"}</Text>}
         <View style={st.box}>
-          <View style={{ padding: 4, borderBottom: B }}>
+          <View style={{ padding: 4, borderBottom: B, position: "relative", minHeight: s.logo_url ? 40 : undefined }}>
+            {s.logo_url ? <Image src={s.logo_url} style={{ position: "absolute", left: 6, top: 3, height: 34, maxWidth: 110, objectFit: "contain" }} /> : null}
             <Text style={[st.center, st.bold, { fontSize: 13 }]}>{s.name}</Text>
-            <Text style={st.center}>{[s.address, s.city, s.state, s.pincode && `India - ${s.pincode}`].filter(Boolean).join(", ")}{s.phone ? ` M.${s.phone}` : ""}</Text>
+            <Text style={st.center}>{[s.address, s.city, s.state, s.pincode && `India - ${s.pincode}`].filter(Boolean).join(", ")}{s.phone ? ` M.${s.phone}` : ""}{s.email ? ` · ${s.email}` : ""}</Text>
           </View>
           <View style={[st.row, { borderBottom: B, padding: 4, alignItems: "center" }]}>
             <Text style={[st.bold, { width: "33%" }]}>GSTIN: {s.gstin}</Text>
@@ -162,6 +163,7 @@ export function InvoicePdf({ v }: { v: InvoiceView }) {
               <Text style={st.bold}>Bank Details: {s.bank_name}</Text>
               <View style={[st.row, { justifyContent: "space-between" }]}><Text>Bank Account Number</Text><Text>{s.bank_account_no}</Text></View>
               <View style={[st.row, { justifyContent: "space-between" }]}><Text>IFSC Code</Text><Text>{s.bank_ifsc}</Text></View>
+              {s.bank_branch ? <View style={[st.row, { justifyContent: "space-between" }]}><Text>Branch</Text><Text>{s.bank_branch}</Text></View> : null}
               <Text style={[st.bold, { marginTop: 6 }]}>Terms and Conditions:</Text>
               <Text>Payment Terms: {v.paymentTerms}</Text>
               <Text>{v.terms}</Text>
@@ -177,7 +179,7 @@ export function InvoicePdf({ v }: { v: InvoiceView }) {
               <Text style={{ padding: 3, borderBottom: b, fontSize: 7 }}>{v.amountInWords}</Text>
               <Text style={{ padding: 3, fontSize: 7 }}>Certified that the particulars given above are true and correct</Text>
               <Text style={[st.right, st.bold, { paddingHorizontal: 4, marginTop: 4 }]}>For: {s.name}</Text>
-              {s.signature_url ? <Image src={s.signature_url} style={{ height: 34, marginLeft: "auto", marginRight: 6 }} /> : <View style={{ height: 30 }} />}
+              {s.signature_url ? <Image src={s.signature_url} style={{ width: 58, height: 58, marginLeft: "auto", marginRight: 14 }} /> : <View style={{ height: 30 }} />}
               <Text style={[st.right, { padding: 4 }]}>Authorized Signatory</Text>
             </View>
           </View>

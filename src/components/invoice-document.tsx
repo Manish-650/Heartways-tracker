@@ -22,9 +22,10 @@ export function InvoiceDocument({ v }: { v: InvoiceView }) {
         </div>
       )}
       <div className="min-w-[960px] border border-slate-500">
-        <div className="border-b border-slate-500 p-2 text-center">
+        <div className="relative border-b border-slate-500 p-2 text-center">
+          {s.logo_url && <img src={s.logo_url} alt="Logo" className="absolute left-2 top-1/2 h-12 max-w-[140px] -translate-y-1/2 object-contain" />}
           <p className="text-lg font-bold">{s.name}</p>
-          <p>{[s.address, s.city, s.state, s.pincode && `India - ${s.pincode}`].filter(Boolean).join(", ")}{s.phone && ` M.${s.phone}`}</p>
+          <p>{[s.address, s.city, s.state, s.pincode && `India - ${s.pincode}`].filter(Boolean).join(", ")}{s.phone && ` M.${s.phone}`}{s.email && ` · ${s.email}`}</p>
         </div>
         <div className="grid grid-cols-3 items-center border-b border-slate-500 p-2">
           <p className="font-semibold">GSTIN: {s.gstin}</p>
@@ -93,6 +94,7 @@ export function InvoiceDocument({ v }: { v: InvoiceView }) {
             <p className="font-semibold">Bank Details: {s.bank_name}</p>
             <p className="flex justify-between"><span>Bank Account Number</span><span className="tabular-nums">{s.bank_account_no}</span></p>
             <p className="flex justify-between"><span>IFSC Code</span><span>{s.bank_ifsc}</span></p>
+            {s.bank_branch && <p className="flex justify-between"><span>Branch</span><span>{s.bank_branch}</span></p>}
             <p className="pt-2 font-semibold">Terms and Conditions:</p>
             <p>Payment Terms: {v.paymentTerms}</p>
             <p className="whitespace-pre-line">{v.terms}</p>
@@ -105,7 +107,7 @@ export function InvoiceDocument({ v }: { v: InvoiceView }) {
             <p className="border-b border-slate-300 px-2 py-1 text-[10px]">{v.amountInWords}</p>
             <p className="px-2 pt-1 text-[10px]">Certified that the particulars given above are true and correct</p>
             <p className="px-2 pt-2 text-right font-semibold">For: {s.name}</p>
-            {s.signature_url ? <img src={s.signature_url} alt="" className="ml-auto mr-2 h-12" /> : <div className="h-10" />}
+            {s.signature_url ? <img src={s.signature_url} alt="Company stamp" className="ml-auto mr-4 h-20 w-20 object-contain" /> : <div className="h-10" />}
             <p className="px-2 pb-2 text-right">Authorized Signatory</p>
           </div>
         </div>

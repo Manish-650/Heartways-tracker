@@ -6,6 +6,15 @@ import { validateGstin } from "@/lib/finance/gst";
 import { dbError, fieldErrors, formObject, optText, type ActionState } from "@/lib/forms";
 import { createClient } from "@/lib/supabase/server";
 
+// An uploaded image (stored as a data: URL) or a plain https link. Nothing else can end up in an <img src>.
+const imageText = z
+  .string()
+  .trim()
+  .optional()
+  .default("")
+  .refine((v) => !v || /^https:\/\/[^\s"'<>]+$/i.test(v) || /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(v), "Upload a PNG, JPG or WebP image.")
+  .refine((v) => v.length <= 300_000, "That image is too large. Upload a smaller one.");
+
 const schema = z
   .object({
     company_name: z.string().trim().min(1, "Company name is required."),
@@ -18,8 +27,8 @@ const schema = z
     pan: z.string().trim().toUpperCase().optional().default(""),
     phone: optText,
     email: optText,
-    logo_url: optText,
-    signature_url: optText,
+    logo_url: imageText,
+    signature_url: imageText,
     bank_name: optText,
     bank_account_name: optText,
     bank_account_no: z.string().trim().optional().default("").refine((v) => !v || /^\d{6,20}$/.test(v), "Digits only."),

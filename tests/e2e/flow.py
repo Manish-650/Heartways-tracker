@@ -236,9 +236,25 @@ with sync_playwright() as p:
     page.click("button:has-text('Save settings')")
     expect(page.get_by_text("IFSC looks wrong")).to_be_visible()
     page.fill("input[name=bank_ifsc]", "ABCD0123456")
+    page.fill("input[name=bank_branch]", "Main Branch, Testville")
+    # upload a company stamp: a big image is shrunk in the browser before saving
+    from PIL import Image, ImageDraw
+    stamp = Image.new("RGBA", (900, 900), (0, 0, 0, 0))
+    ImageDraw.Draw(stamp).ellipse((20, 20, 880, 880), outline=(83, 88, 170, 255), width=30)
+    stamp.save(f"{SHOTS}/test-stamp.png")
+    page.set_input_files("input[aria-label='Upload company stamp']", f"{SHOTS}/test-stamp.png")
+    expect(page.get_by_text("Ready. Press Save settings to keep it.")).to_be_visible()
     page.click("button:has-text('Save settings')")
     expect(page.get_by_text("Settings saved.")).to_be_visible()
     check(psql("select bank_ifsc from company_settings") == "ABCD0123456", "settings saved after fixing IFSC")
+    check(psql("select left(signature_url, 22) || length(signature_url)::text from company_settings").startswith("data:image/png;base64,"), "stamp saved as a shrunk image")
+    check(int(psql("select length(signature_url) from company_settings")) < 300000, "stamp stays small")
+    psql("update company_settings set logo_url = 'javascript:alert(1)'")  # direct DB junk must not survive a re-save through the form
+    page.reload()
+    page.click("button:has-text('Save settings')")
+    expect(page.get_by_text("Upload a PNG, JPG or WebP image.")).to_be_visible()
+    check(True, "a non-image logo value is refused")
+    psql("update company_settings set logo_url = ''")
 
     # 10b. Milestone 3: other costs, net profit, a no-shipping product, Profit & Analytics
     page.goto(f"{BASE}/orders/{order_id}")
@@ -336,6 +352,8 @@ with sync_playwright() as p:
     pdf_txt = subprocess.run(["pdftotext", "-layout", f"{SHOTS}/invoice-20.pdf", "-"], capture_output=True, text=True).stdout
     check(ok_pdf and "2026-27/M/20" in pdf_txt and "Advance Received" in pdf_txt and "63,720.00" in pdf_txt and "IGST" in pdf_txt, "PDF downloads with number, IGST, advance and payable")
     check("Sixty Three Thousand Seven Hundred Twenty" in pdf_txt, "PDF has the amount in words")
+    check(b"/Subtype /Image" in resp.body() and "Main Branch, Testville" in pdf_txt, "PDF carries the stamp image and bank branch")
+    check(page.locator("img[alt='Company stamp']").count() == 1, "on-screen invoice shows the stamp")
 
     # part payment, reversal, sent, final payment
     pay = page.locator("div.rounded-xl").filter(has_text="Payments can't be edited")
