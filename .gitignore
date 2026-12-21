@@ -44,3 +44,6 @@ next-env.d.ts
 # local test output
 /tmp/
 *.log
+
+# Netlify local build output
+.netlify

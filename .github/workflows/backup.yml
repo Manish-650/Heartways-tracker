@@ -1,0 +1,67 @@
+# Nightly encrypted database backup (also keeps the free Supabase project awake).
+# Needs two repository secrets (Settings → Secrets and variables → Actions):
+#   SUPABASE_DB_URL     Supabase → Connect → "Session pooler" connection string, with your database password in it
+#   BACKUP_PASSPHRASE   a long passphrase you keep safe; without it the backup can't be opened
+# The repository is public, so backups are encrypted before they are uploaded. See docs/BACKUP.md.
+name: Nightly backup
+
+on:
+  schedule:
+    - cron: "41 20 * * *" # 02:11 India time
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check secrets
+        env:
+          DB: ${{ secrets.SUPABASE_DB_URL }}
+          PASS: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          if [ -z "$DB" ] || [ -z "$PASS" ]; then
+            echo "::error::Add SUPABASE_DB_URL and BACKUP_PASSPHRASE as repository secrets (see docs/BACKUP.md)."
+            exit 1
+          fi
+          if [ ${#PASS} -lt 16 ]; then echo "::error::BACKUP_PASSPHRASE must be at least 16 characters."; exit 1; fi
+
+      - name: Install PostgreSQL 17 client
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client-17
+          /usr/lib/postgresql/17/bin/pg_dump --version
+
+      - name: Dump and encrypt
+        env:
+          DB: ${{ secrets.SUPABASE_DB_URL }}
+          PASS: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          umask 077
+          STAMP=$(date -u +%Y-%m-%d)
+          mkdir -p out work
+          PGDUMP=/usr/lib/postgresql/17/bin/pg_dump
+          # Your business data: every table, function, rule and row in the public schema.
+          $PGDUMP "$DB" --schema=public --no-owner --no-privileges --format=custom --file=work/heartways-public.dump
+          # Logins (so accounts can be restored too).
+          $PGDUMP "$DB" --data-only --table=auth.users --table=auth.identities --no-owner --format=custom --file=work/heartways-auth.dump
+          tar -C work -czf work/heartways-$STAMP.tar.gz heartways-public.dump heartways-auth.dump
+          gpg --batch --yes --pinentry-mode loopback --passphrase "$PASS" --symmetric --cipher-algo AES256 \
+            --output out/heartways-$STAMP.tar.gz.gpg work/heartways-$STAMP.tar.gz
+          rm -rf work
+          ls -l out
+          echo "STAMP=$STAMP" >> "$GITHUB_ENV"
+
+      - name: Upload (kept 30 days)
+        uses: actions/upload-artifact@v4
+        with:
+          name: heartways-backup-${{ env.STAMP }}
+          path: out/*.gpg
+          retention-days: 30
+          if-no-files-found: error

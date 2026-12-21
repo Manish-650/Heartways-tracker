@@ -1251,6 +1251,14 @@ $$;
 
 create index if not exists invoices_kind_idx on public.invoices (kind);
 
+-- ===== supabase/migrations/20261221000008_keepalive.sql =====
+-- A harmless function anyone may call, used by the daily keep-awake job so the free project isn't paused.
+-- It reads no data and returns only the server time.
+create or replace function public.keepalive() returns timestamptz
+language sql stable security invoker set search_path = '' as $$ select now() $$;
+revoke execute on function public.keepalive() from public;
+grant execute on function public.keepalive() to anon, authenticated;
+
 -- ===== supabase/seed.sql =====
 -- Example starting data for a NEW, empty database. It is fictional on purpose: this repository is public.
 -- Your real company details, bank details and clients are entered in the app (Settings, Clients) and live only

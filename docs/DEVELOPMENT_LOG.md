@@ -180,3 +180,26 @@ link lookup, shipments with weight split and finalise, delivered quantities.
   and table view, last financial year empty, Excel download checked cell by cell, payments CSV with the
   advance and the reversal, HSN summary, profit and purchase reports, product history and HSN editing, and
   the order form filling a catalogue product.
+
+## Milestone 6 — Online hosting, keep-awake, backups, company stamp (21 Dec 2026)
+
+**Built**
+- **Company details complete:** bank account, IFSC, branch (Mohali, Punjab), phone, email and PAN are in Settings
+  (in the database only, never in this public code).
+- **Company stamp and logo upload** in Settings. Images are shrunk in the browser and saved with the settings, so
+  no file storage service is needed. The stamp prints above "Authorized Signatory" on new invoices and PDFs; the
+  email shows in the invoice header and the bank branch under Bank Details. Only real images (PNG, JPG, WebP) or
+  https links are accepted.
+- **Netlify hosting** (`netlify.toml`): Netlify's free plan allows business use and pauses at its limit
+  instead of charging. A test build produced the server bundle (about 30 MB, under Netlify's 50 MB limit) with the
+  PDF fonts included.
+- **Keep-awake:** a daily Netlify job calls a new `keepalive()` database function (returns the time and nothing
+  else; visitors who aren't signed in still can't read any data), so Supabase doesn't pause the free project.
+- **Nightly encrypted backups** (`.github/workflows/backup.yml`): every table and the logins are dumped with
+  PostgreSQL 17 tools, encrypted with AES-256 using your passphrase, and kept for 30 days. Backup, decryption,
+  a wrong passphrase being refused, and restore were tested on a copy (totals and the audit log came back identical).
+- Guides: `docs/SETUP.md` (putting it online) and `docs/BACKUP.md` (backup setup, opening and restoring).
+
+**Tests**
+- 84 unit and database tests. The browser test, now 104 checks, adds: stamp upload is shrunk and saved, a
+  non-image logo value is refused, and the PDF and on-screen invoice carry the stamp and bank branch.
