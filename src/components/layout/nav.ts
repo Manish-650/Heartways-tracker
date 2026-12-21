@@ -1,5 +1,5 @@
 import {
-  BarChart3, Boxes, Building2, CreditCard, FileText, LayoutDashboard, Package, Settings, ShoppingCart, Truck, Users, UserCog,
+  BarChart3, Boxes, Building2, CreditCard, FileSpreadsheet, FileText, LayoutDashboard, Package, Settings, ShoppingCart, Truck, Users, UserCog,
 } from "lucide-react";
 
 export const NAV = [
@@ -10,6 +10,7 @@ export const NAV = [
   { href: "/invoices", label: "Sales & Invoices", icon: FileText },
   { href: "/payments", label: "Payments", icon: CreditCard },
   { href: "/analytics", label: "Profit & Analytics", icon: BarChart3 },
+  { href: "/reports", label: "Reports & Export", icon: FileSpreadsheet },
   { href: "/products", label: "Products", icon: Boxes },
   { href: "/suppliers", label: "Suppliers", icon: Building2 },
   { href: "/clients", label: "Clients", icon: Users },

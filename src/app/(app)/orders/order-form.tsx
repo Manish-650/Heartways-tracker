@@ -31,6 +31,16 @@ interface Line {
   lookup?: { busy: boolean; msg?: string; ok?: boolean };
 }
 
+export interface CatalogueProduct {
+  id: string;
+  name: string;
+  hsn_code: string;
+  uom: string;
+  unit_weight_kg: string | null;
+  url: string;
+  lastPrice: string | null;
+}
+
 let counter = 0;
 const blank = (): Line => ({
   key: `n${++counter}`,
@@ -82,10 +92,12 @@ export function OrderForm({
   items,
   defaultClientId,
   today,
+  catalogue = [],
 }: {
   clients: Pick<Client, "id" | "company_name" | "state_code" | "invoice_series">[];
   companyStateCode: string;
   defaultGstRate: string;
+  catalogue?: CatalogueProduct[];
   order?: Order;
   items?: OrderItem[];
   defaultClientId?: string;
@@ -136,6 +148,20 @@ export function OrderForm({
   }
 
   const update = (key: string, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
+  const byName = useMemo(() => new Map(catalogue.map((c) => [c.name.trim().toLowerCase(), c])), [catalogue]);
+  /** Typing or picking a catalogue name links the product and fills in what's blank (never the price). */
+  const setName = (l: Line, name: string) => {
+    const hit = byName.get(name.trim().toLowerCase());
+    if (!hit) return update(l.key, { product_name: name, product_id: null });
+    update(l.key, {
+      product_name: hit.name,
+      product_id: hit.id,
+      hsn_code: l.hsn_code || hit.hsn_code || "",
+      unit_weight_kg: l.unit_weight_kg || (hit.unit_weight_kg ? d(hit.unit_weight_kg).toString() : ""),
+      product_url: l.product_url || hit.url || "",
+      uom: hit.uom || l.uom,
+    });
+  };
   const move = (idx: number, dir: -1 | 1) =>
     setLines((ls) => {
       const n = [...ls];
@@ -246,8 +272,18 @@ export function OrderForm({
                       <img src={l.image_url} alt="" className="h-20 w-20 rounded-lg border border-slate-200 object-contain" />
                     </div>
                   )}
-                  <Field label="Product name" required error={err("product_name")} className="sm:col-span-2">
-                    <Input value={l.product_name} onChange={(e) => update(l.key, { product_name: e.target.value, product_id: null })} required />
+                  <Field
+                    label="Product name"
+                    required
+                    error={err("product_name")}
+                    className="sm:col-span-2"
+                    hint={(() => {
+                      const hit = l.product_id ? catalogue.find((c) => c.id === l.product_id) : undefined;
+                      if (hit) return hit.lastPrice ? `From your catalogue · last sold at ${formatINR(hit.lastPrice)}` : "From your catalogue";
+                      return catalogue.length ? "Start typing to pick a product you've sold before." : undefined;
+                    })()}
+                  >
+                    <Input value={l.product_name} onChange={(e) => setName(l, e.target.value)} list={catalogue.length ? "catalogue-products" : undefined} autoComplete="off" required />
                   </Field>
                   <Field label="Quantity" required error={err("quantity")}>
                     <Input inputMode="decimal" value={l.quantity} onChange={(e) => update(l.key, { quantity: e.target.value })} required />
@@ -293,6 +329,11 @@ export function OrderForm({
             </Card>
           );
         })}
+        {catalogue.length > 0 && (
+          <datalist id="catalogue-products">
+            {catalogue.map((c) => <option key={c.id} value={c.name} />)}
+          </datalist>
+        )}
         <Button type="button" variant="secondary" onClick={() => setLines((ls) => [...ls.map((x) => ({ ...x, open: false })), blank()])}>
           <Plus className="h-4 w-4" /> Add another product
         </Button>

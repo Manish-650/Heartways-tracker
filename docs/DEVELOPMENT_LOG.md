@@ -151,3 +151,32 @@ link lookup, shipments with weight split and finalise, delivered quantities.
   completing, and the next number shown as 2026-27/M/21.
 - The past-invoice import was run on a fresh copy first: 17 orders, 18 invoices, sales ₹17,34,950 before GST,
   ₹20,47,241 received, nothing outstanding.
+
+## Milestone 5 — Dashboard charts, reports, exports, product history (21 Dec 2026)
+
+**Built**
+- **Dashboard periods:** this month, last month, this financial year (the default), last financial year, all
+  time, or custom dates. Picking a date switches to custom by itself.
+- **Dashboard figures:** invoiced sales before GST, GST collected, payments received, what's outstanding today,
+  orders, actual and estimated gross profit, and purchase + logistics spend.
+- **Charts:** invoiced sales by month, payments by month, gross profit by month, top products and top clients.
+  Hover or tab onto a month for its exact value; every chart has a table view. Charts are drawn at their real
+  width, so text stays readable on phones.
+- **Reports & export page:** sales register (GST), HSN summary, purchase register, payments received and profit
+  by order, for any period. Every report downloads as Excel (real numbers and dates, live SUM totals, frozen
+  header) or CSV (UTF-8, opens correctly in Excel). Cells that start with = + - @ are made safe so a product
+  name can't run as a formula.
+- **Products page:** the catalogue with quantity sold, last selling price, last cost and supplier. Each product
+  has its sales history (price, landed cost and profit per unit), purchase history, and an editable HSN code,
+  weight, link and notes. Products can be hidden from the catalogue.
+- **Order form uses the catalogue:** start typing a product you've sold before and it fills in the HSN code,
+  weight, link and unit, and shows the last price. It never fills in the price.
+
+**Tests**
+- 84 unit and database tests. New: period ranges (financial year in January, month across a year end, custom
+  dates entered backwards), monthly totals with empty months, Others folding in rankings, CSV quoting and
+  formula safety, Excel numbers, dates and SUM formulas.
+- Browser test, now 99 checks. New: dashboard ₹60,000 invoiced, ₹10,800 GST, ₹70,800 received, chart tooltip
+  and table view, last financial year empty, Excel download checked cell by cell, payments CSV with the
+  advance and the reversal, HSN summary, profit and purchase reports, product history and HSN editing, and
+  the order form filling a catalogue product.
