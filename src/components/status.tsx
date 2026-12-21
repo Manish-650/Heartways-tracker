@@ -1,3 +1,4 @@
+import { formatINR as formatINRStatus } from "@/lib/finance/money";
 import { Badge } from "@/components/ui";
 import { ORDER_STATUS_LABEL, orderProgress, type OrderStatus, type PaymentStatus } from "@/lib/finance/status";
 
@@ -42,4 +43,16 @@ export function PaymentStatusBadge({ status }: { status: PaymentStatus }) {
 
 export function BasisBadge({ basis }: { basis: "estimated" | "final" }) {
   return basis === "final" ? <Badge tone="green">Final</Badge> : <Badge tone="orange">Estimated</Badge>;
+}
+
+/** Gross profit in lists: hidden (with a label) for orders whose costs haven't been entered. */
+export function ProfitCell({ excluded, value, basis }: { excluded: boolean; value: import("decimal.js").default; basis: "estimated" | "final" }) {
+  if (excluded) return <Badge tone="neutral">Costs not entered</Badge>;
+  const v = value;
+  return (
+    <>
+      <span className={"tabular-nums " + (v.isNegative() ? "text-red-600" : "text-emerald-700")}>{formatINRStatus(v)}</span>
+      {basis === "estimated" && <div className="text-[11px] text-amber-700">estimated</div>}
+    </>
+  );
 }

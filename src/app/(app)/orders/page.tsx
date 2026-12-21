@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Plus } from "lucide-react";
 import { Money } from "@/components/money";
-import { OrderProgress, OrderStatusBadge } from "@/components/status";
+import { OrderProgress, OrderStatusBadge, ProfitCell } from "@/components/status";
 import { buttonClass, Card, EmptyState, PageHeader, Select, Table, Td, Th } from "@/components/ui";
 import { loadOrderFinancials } from "@/lib/data/financials";
 import { ORDER_STATUS_LABEL, ORDER_STATUSES } from "@/lib/finance/status";
@@ -71,8 +71,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                     </Td>
                     <Td className="hidden sm:table-cell text-right"><Money value={f.profit.sellingValue} /></Td>
                     <Td className="text-right">
-                      <Money value={f.profit.grossProfit} profit />
-                      {f.profit.basis === "estimated" && <div className="text-[11px] text-amber-700">estimated</div>}
+                      <ProfitCell excluded={f.costsExcluded} value={f.profit.grossProfit} basis={f.profit.basis} />
                     </Td>
                   </tr>
                 );

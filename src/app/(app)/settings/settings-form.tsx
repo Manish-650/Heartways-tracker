@@ -62,6 +62,12 @@ export function SettingsForm({ s }: { s: CompanySettings }) {
           <Field label="Invoice number pattern" error={fe.invoice_number_pattern} hint={`Example: ${formatInvoiceNumber("2026-27", "M", 19, s.invoice_number_pattern, s.invoice_seq_padding)}`}>
             <Input name="invoice_number_pattern" defaultValue={t("invoice_number_pattern")} />
           </Field>
+          <Field label="Numbering" hint="Your past invoices continued 2025-26/M/02 → 2026-27/M/03.">
+            <Select name="invoice_number_reset_yearly" defaultValue={s.invoice_number_reset_yearly ? "true" : "false"}>
+              <option value="false">One running number across years</option>
+              <option value="true">Restart at 1 each financial year</option>
+            </Select>
+          </Field>
           <Field label="Pad number with zeros to" error={fe.invoice_seq_padding} hint="0 = no padding (…/M/19)">
             <Input name="invoice_seq_padding" inputMode="numeric" defaultValue={t("invoice_seq_padding")} />
           </Field>
@@ -82,7 +88,7 @@ export function SeriesForm({ defaultFy }: { defaultFy: string }) {
   return (
     <ActionForm action={action} className="grid gap-3 sm:grid-cols-4 sm:items-end">
       <Field label="Series"><Input name="series" placeholder="M" className="uppercase" maxLength={4} required /></Field>
-      <Field label="Financial year"><Input name="fy" defaultValue={defaultFy} required /></Field>
+      <Field label="Financial year" hint="ALL = running number across years"><Input name="fy" defaultValue={defaultFy} required /></Field>
       <Field label="Last number used"><Input name="last_number" inputMode="numeric" required /></Field>
       <Button variant="secondary" disabled={pending}>Set</Button>
       {state.error && <div className="sm:col-span-4"><Alert tone="red">{state.error}</Alert></div>}

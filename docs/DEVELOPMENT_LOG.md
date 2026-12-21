@@ -118,3 +118,36 @@ link lookup, shipments with weight split and finalise, delivered quantities.
   Analytics shows sales ₹61,000, actual gross ₹44,900, and net ₹43,400 after a ₹1,000 general cost.
 - Fixed during testing: the "No shipping cost" checkbox didn't respond until the server replied; the order
   status dropdown now has an accessible name.
+
+## Milestone 4 — Invoices, payments and past invoice import (21 Dec 2026)
+
+**Built**
+- **Invoice numbering continues across financial years** by default (2025-26/M/02 was followed by 2026-27/M/03).
+  A Settings switch restarts numbers every 1 April instead. The database refuses a number that already exists.
+- **Tax invoices and proforma invoices** from an order. The form fills in the products and quantities not yet
+  invoiced, the client's addresses, place of supply, IGST or CGST+SGST, the due date and any advance already
+  paid against a proforma. Freight can be added and taxed. The server works out every amount again before saving.
+- **Invoice view and PDF** in the same landscape layout as the invoices Heartways already sends: copy labels,
+  receiver and consignee, GST table, bank details, advance, total and amount in words. A DejaVu font is used so ₹
+  prints correctly. Drafts and cancelled invoices are watermarked.
+- **Issuing** needs GSTIN and bank details in Settings. An issued invoice is locked; it can only be marked sent
+  or cancelled. Cancelling needs its payments to be reversed first.
+- **Payments:** full or part payments, with method and reference. A payment can't be edited or deleted; a reversal
+  entry undoes it. Payments are allowed only against issued invoices. The order becomes partly paid, fully
+  paid and completed by itself.
+- **Payments page:** outstanding and overdue amounts, and the money received.
+- **"Costs not entered" orders:** imported past orders without purchase and shipping costs are left out of
+  profit and listed separately until their costs are added.
+- **Import of past invoices 2025-26/M/01 – 2026-27/M/18** from the original PDFs and spreadsheets. Every amount was
+  checked against the PDFs' totals. The import script lives outside this public repository because it holds
+  client details.
+
+**Tests**
+- 71 unit and database tests. New: numbering continues into a new year, the yearly restart switch, a duplicate
+  number is refused, draft saving replaces lines, payments need an issued invoice, cancelling needs payments
+  reversed, proforma advance in the payment summary.
+- Browser test extended: proforma 2026-27/M/19 with a ₹7,080 advance, tax invoice 2026-27/M/20 with the advance
+  prefilled (payable ₹63,720), the PDF, a part payment and its reversal, marking sent, full payment, the order
+  completing, and the next number shown as 2026-27/M/21.
+- The past-invoice import was run on a fresh copy first: 17 orders, 18 invoices, sales ₹17,34,950 before GST,
+  ₹20,47,241 received, nothing outstanding.

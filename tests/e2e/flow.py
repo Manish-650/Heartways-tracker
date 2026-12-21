@@ -229,6 +229,7 @@ with sync_playwright() as p:
     # 10. Settings: series table shows next M invoice = 19; save bank details
     page.goto(f"{BASE}/settings")
     check("2026-27/M/19" in page.inner_text("main"), "settings shows next invoice 2026-27/M/19")
+    page.fill("input[name=gstin]", "03AAAFH1234B1Z7")
     page.fill("input[name=bank_account_no]", "12345678901")
     page.fill("input[name=bank_ifsc]", "BAD")
     page.click("button:has-text('Save settings')")
@@ -288,6 +289,89 @@ with sync_playwright() as p:
     check("₹44,900.00" in txt, "analytics: actual gross ₹44,900 (44,300 + 600)")
     check("₹43,400.00" in txt, "analytics: net ₹43,400 (44,900 − 500 order cost − 1,000 general)")
     page.screenshot(path=f"{SHOTS}/11-analytics.png", full_page=True)
+
+    # 10c. Milestone 4: proforma → advance → tax invoice with advance → PDF → payments → order completes
+    import urllib.request
+    def issue(expect_no):
+        page.once("dialog", lambda d: d.accept())
+        page.get_by_role("button", name="Issue invoice").click()
+        expect(page.get_by_text(f"Issued as {expect_no}.")).to_be_visible()
+
+    page.goto(f"{BASE}/orders/{order_id}")
+    page.get_by_role("link", name="Create proforma").click()
+    expect(page.get_by_role("heading", name="New proforma invoice")).to_be_visible()
+    txt = page.inner_text("main form")
+    check("₹60,000.00" in txt and "₹10,800.00" in txt and "₹70,800.00" in txt, "proforma prefilled: taxable ₹60,000, IGST ₹10,800, total ₹70,800")
+    check("Seventy Thousand Eight Hundred" in txt, "amount in words shown")
+    page.get_by_role("button", name="Save draft").click()
+    expect(page).to_have_url(re.compile(r"/invoices/[0-9a-f-]{36}$"))
+    issue("2026-27/M/19")
+    proforma_url = page.url
+    rec = page.locator("div.rounded-xl").filter(has_text="Advance payments on this proforma")
+    rec.get_by_label("Amount (₹)").fill("7080")
+    rec.get_by_label("Reference / UTR").fill("UTR-ADV-1")
+    rec.get_by_role("button", name="Record payment").click()
+    expect(page.get_by_text("Payment recorded.")).to_be_visible()
+
+    page.goto(f"{BASE}/orders/{order_id}")
+    page.get_by_role("link", name="Create invoice").click()
+    expect(page.get_by_role("heading", name="New invoice")).to_be_visible()
+    check(page.get_by_label("Advance received (₹)").input_value() == "7080.00", "tax invoice picks up the ₹7,080 advance paid on the proforma")
+    txt = page.inner_text("main form")
+    check("₹63,720.00" in txt, "payable after advance ₹63,720")
+    page.get_by_role("button", name="Save draft").click()
+    expect(page).to_have_url(re.compile(r"/invoices/[0-9a-f-]{36}$"))
+    inv_url = page.url
+    check("DRAFT" in page.inner_text("main"), "draft shows a DRAFT watermark")
+    issue("2026-27/M/20")
+    txt = page.inner_text("main")
+    check("Advance Received" in txt and "63,720.00" in txt and "Indian Rupees Sixty Three Thousand Seven Hundred Twenty Only" in txt, "invoice shows advance, payable ₹63,720 and amount in words")
+
+    # PDF
+    inv_id = inv_url.rsplit("/", 1)[1]
+    resp = page.request.get(f"{BASE}/invoices/{inv_id}/pdf")
+    ok_pdf = resp.status == 200 and resp.headers.get("content-type", "").startswith("application/pdf")
+    open(f"{SHOTS}/invoice-20.pdf", "wb").write(resp.body())
+    pdf_txt = subprocess.run(["pdftotext", "-layout", f"{SHOTS}/invoice-20.pdf", "-"], capture_output=True, text=True).stdout
+    check(ok_pdf and "2026-27/M/20" in pdf_txt and "Advance Received" in pdf_txt and "63,720.00" in pdf_txt and "IGST" in pdf_txt, "PDF downloads with number, IGST, advance and payable")
+    check("Sixty Three Thousand Seven Hundred Twenty" in pdf_txt, "PDF has the amount in words")
+
+    # part payment, reversal, sent, final payment
+    pay = page.locator("div.rounded-xl").filter(has_text="Payments can't be edited")
+    pay.get_by_label("Amount (₹)").fill("30000")
+    pay.get_by_role("button", name="Record payment").click()
+    expect(page.get_by_text("Payment recorded.")).to_be_visible()
+    page.reload()
+    check("Partially paid" in page.inner_text("main"), "₹30,000 received: Partially paid")
+    check(psql(f"select status from orders where id='{order_id}'") == "partially_paid", "order status: Partially Paid")
+    page.once("dialog", lambda d: d.accept("Cheque bounced"))
+    page.get_by_role("button", name="Reverse").first.click()
+    page.wait_for_timeout(1200)
+    page.reload()
+    check(psql(f"select sum(amount) from payments where invoice_id='{inv_id}'") == "0.00", "reversal cancels the ₹30,000 (nothing deleted)")
+    check(psql(f"select count(*) from payments where invoice_id='{inv_id}'") == "2", "both the payment and its reversal are kept")
+    page.get_by_role("button", name="Mark as sent").click()
+    expect(page.get_by_text("Marked as sent.")).to_be_visible()
+    page.reload()
+    pay = page.locator("div.rounded-xl").filter(has_text="Payments can't be edited")
+    check(pay.get_by_label("Amount (₹)").input_value() == "63720.00", "payment form suggests the full balance ₹63,720")
+    pay.get_by_role("button", name="Record payment").click()
+    expect(page.get_by_text("Fully paid").first).to_be_visible()
+    check(True, "invoice: Fully paid")
+    check(psql(f"select status from orders where id='{order_id}'") == "completed", "order closes itself: Completed (delivered + sent + fully paid)")
+
+    # a paid invoice can't be cancelled
+    page.once("dialog", lambda d: d.accept("test"))
+    page.get_by_role("button", name="Cancel invoice").click()
+    expect(page.get_by_text(re.compile("Reverse them before cancelling"))).to_be_visible()
+    check(True, "a paid invoice can't be cancelled until payments are reversed")
+    page.screenshot(path=f"{SHOTS}/12-invoice.png", full_page=True)
+
+    page.goto(f"{BASE}/payments")
+    txt = page.inner_text("main")
+    check("Nothing outstanding" in txt, "payments page: nothing outstanding")
+    page.goto(f"{BASE}/settings")
+    check("2026-27/M/21" in page.inner_text("main"), "settings: next invoice 2026-27/M/21 (running number)")
 
     # 11. Mobile layout
     m = browser.new_page(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True)

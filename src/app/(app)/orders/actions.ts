@@ -132,3 +132,13 @@ export async function overrideStatus(orderId: string, status: string) {
   revalidatePath(`/orders/${orderId}`);
   revalidatePath("/orders");
 }
+
+/** Imported orders start as "costs not entered"; switch off once purchases/shipping are recorded. */
+export async function setCostsNotEntered(orderId: string, value: boolean) {
+  await requireMember();
+  const supabase = await createClient();
+  await supabase.from("orders").update({ costs_not_entered: value }).eq("id", orderId);
+  revalidatePath(`/orders/${orderId}`);
+  revalidatePath("/analytics");
+  revalidatePath("/dashboard");
+}

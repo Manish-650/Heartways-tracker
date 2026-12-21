@@ -34,6 +34,7 @@ const schema = z
     default_payment_terms: optText,
     default_payment_days: z.coerce.number().int().min(0).max(365),
     default_transport_mode: optText,
+    invoice_number_reset_yearly: z.enum(["true", "false"]).transform((v) => v === "true"),
   })
   .superRefine((v, ctx) => {
     if (v.gstin) {
@@ -60,24 +61,20 @@ export async function setSeriesNumber(_prev: ActionState, form: FormData): Promi
   const parsed = z
     .object({
       series: z.string().trim().toUpperCase().regex(/^[A-Z0-9]{1,4}$/, "1–4 letters or digits."),
-      fy: z.string().trim().regex(/^\d{4}(-\d{2})?$/, "Like 2026-27."),
+      fy: z.string().trim().toUpperCase().regex(/^(ALL|\d{4}(-\d{2})?)$/, "ALL, or a year like 2026-27."),
       last_number: z.coerce.number().int().min(0, "Can't be negative."),
     })
     .safeParse(formObject(form));
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   const supabase = await createClient();
-  const { data: issued } = await supabase
-    .from("invoices")
-    .select("seq")
-    .eq("series", parsed.data.series)
-    .eq("fy", parsed.data.fy)
-    .order("seq", { ascending: false })
-    .limit(1);
+  let iq = supabase.from("invoices").select("seq").eq("series", parsed.data.series).not("seq", "is", null);
+  if (parsed.data.fy !== "ALL") iq = iq.eq("fy", parsed.data.fy);
+  const { data: issued } = await iq.order("seq", { ascending: false }).limit(1);
   const maxIssued = issued?.[0]?.seq ?? 0;
   if (parsed.data.last_number < maxIssued)
     return { error: `Invoice number ${maxIssued} has already been issued in this series, so the counter can't go below it.` };
   const { error } = await supabase.from("invoice_series").upsert(parsed.data);
   if (error) return { error: dbError(error) };
   revalidatePath("/settings");
-  return { ok: true, message: `Next ${parsed.data.series} invoice in ${parsed.data.fy} will be number ${parsed.data.last_number + 1}.` };
+  return { ok: true, message: `Next ${parsed.data.series} invoice${parsed.data.fy === "ALL" ? "" : ` in ${parsed.data.fy}`} will be number ${parsed.data.last_number + 1}.` };
 }

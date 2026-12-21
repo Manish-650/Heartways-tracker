@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Money } from "@/components/money";
-import { OrderStatusBadge } from "@/components/status";
+import { OrderStatusBadge, ProfitCell } from "@/components/status";
 import { Alert, buttonClass, Card, CardHeader, EmptyState, PageHeader, StatCard, Table, Td, Th } from "@/components/ui";
 import { getProfile } from "@/lib/auth";
 import { loadOrderFinancials } from "@/lib/data/financials";
@@ -25,13 +25,15 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const live = fin.filter((f) => f.order.status !== "cancelled");
   const active = live.filter((f) => f.order.status !== "completed");
   const completed = live.filter((f) => f.order.status === "completed");
-  const estimated = live.filter((f) => f.profit.basis === "estimated");
-  const final = live.filter((f) => f.profit.basis === "final");
+  const withCosts = live.filter((f) => !f.costsExcluded);
+  const noCosts = live.filter((f) => f.costsExcluded);
+  const estimated = withCosts.filter((f) => f.profit.basis === "estimated");
+  const final = withCosts.filter((f) => f.profit.basis === "final");
 
   const sales = sum(live.map((f) => f.profit.sellingValue));
   const invoiced = sum(live.map((f) => f.invoicedTotal));
-  const purchase = sum(live.map((f) => f.profit.purchaseCostInr));
-  const logistics = sum(live.map((f) => f.profit.logisticsInr));
+  const purchase = sum(withCosts.map((f) => f.profit.purchaseCostInr));
+  const logistics = sum(withCosts.map((f) => f.profit.logisticsInr));
   const estProfit = sum(estimated.map((f) => f.profit.grossProfit));
   const actualProfit = sum(final.map((f) => f.profit.grossProfit));
   const received = sum(live.map((f) => f.received));
@@ -55,7 +57,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       </div>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">
         <StatCard label="Total orders" value={String(live.length)} sub={`${active.length} active · ${completed.length} completed`} />
-        <StatCard label="Sales (ex-GST)" value={formatINR(sales)} />
+        <StatCard label="Sales (ex-GST)" value={formatINR(sales)} sub={noCosts.length ? `${noCosts.length} order${noCosts.length === 1 ? "" : "s"} without costs left out of profit` : undefined} />
         <StatCard label="Invoiced (incl. GST)" value={formatINR(invoiced)} />
         <StatCard label="Purchase spend" value={formatINR(purchase)} />
         <StatCard label="Logistics spend" value={formatINR(logistics)} />
@@ -80,7 +82,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
                     <Td><Link href={`/orders/${o.id}`} className="font-medium text-navy-800 hover:underline">{o.order_no}</Link><div className="text-xs text-slate-500">{formatDate(o.order_date)}</div></Td>
                     <Td className="hidden sm:table-cell">{o.client?.company_name}</Td>
                     <Td><OrderStatusBadge status={o.status} /></Td>
-                    <Td className="text-right"><Money value={f.profit.grossProfit} profit />{f.profit.basis === "estimated" && <div className="text-[11px] text-amber-700">estimated</div>}</Td>
+                    <Td className="text-right"><ProfitCell excluded={f.costsExcluded} value={f.profit.grossProfit} basis={f.profit.basis} /></Td>
                   </tr>
                 );
               })}

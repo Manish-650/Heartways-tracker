@@ -12,6 +12,7 @@ import { createClient } from "@/lib/supabase/server";
 import type { Client, Order } from "@/lib/types";
 import { cn, formatDate, marketplaceLabel } from "@/lib/utils";
 import { OrderActions } from "./order-actions";
+import { CostsNotEnteredNotice } from "./costs-flag";
 import { NoLogisticsToggle } from "./no-logistics";
 import { OverheadForm, OverheadList, type OverheadRow } from "@/components/overheads";
 import { can, getProfile } from "@/lib/auth";
@@ -81,7 +82,8 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
             <div className="mt-3"><OrderProgress status={order.status} /></div>
             {order.notes && <p className="mt-3 whitespace-pre-line text-sm text-slate-600">{order.notes}</p>}
             <div className="mt-3 space-y-2">
-              {missingWeights.length > 0 && (
+              {order.costs_not_entered && <CostsNotEnteredNotice orderId={order.id} />}
+              {missingWeights.length > 0 && !order.costs_not_entered && (
                 <Alert>Weight missing for: {missingWeights.map((i) => i.product_name).join(", ")}. Logistics cost can&apos;t be split until it&apos;s filled in.</Alert>
               )}
               {f.allocationWarnings.map((w) => <Alert key={w}>{w}</Alert>)}
@@ -275,7 +277,10 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
 
       <div className="grid gap-5 lg:grid-cols-2">
         <Card>
-          <CardHeader title="Profitability" description="GST is excluded: it belongs to the government, not to you." action={<BasisBadge basis={p.basis} />} />
+          <CardHeader title="Profitability" description="GST is excluded: it belongs to the government, not to you." action={order.costs_not_entered ? <Badge>Costs not entered</Badge> : <BasisBadge basis={p.basis} />} />
+          {order.costs_not_entered ? (
+            <CardBody className="text-sm text-slate-600">Profit appears here once this order&apos;s purchase and shipping costs are entered. Sales (ex-GST): <Money value={p.sellingValue} className="font-medium" /></CardBody>
+          ) : (
           <CardBody className="space-y-2 text-sm">
             <Line label="Sales (ex-GST)" value={p.sellingValue} />
             <Line label="Purchase cost" value={p.purchaseCostInr.neg()} />
@@ -296,6 +301,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
               <p className="text-xs text-amber-700">Estimated until every product is fully purchased and the logistics cost is finalised.</p>
             )}
           </CardBody>
+          )}
         </Card>
         <Card>
           <CardHeader title="Invoice value" description={taxType === "inter_state" ? `IGST: ${settings.state_code || "?"} → ${client.state_code || "?"}` : "CGST + SGST (same state)"} />
@@ -307,21 +313,31 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
             <Line label="Invoice total" value={gst.total} strong />
           </CardBody>
           <div className="border-t border-slate-100">
-            {f.invoices.length === 0 ? (
-              <EmptyState title="No invoice yet" body="Invoice generation arrives in Milestone 4." />
-            ) : (
+            {f.invoices.length > 0 && (
               <Table>
                 <tbody>
                   {f.invoices.map((i) => (
-                    <tr key={i.id}>
-                      <Td>{i.invoice_no ?? "Draft"}</Td>
+                    <tr key={i.id} className={i.status === "cancelled" ? "opacity-50" : ""}>
+                      <Td>
+                        <Link href={`/invoices/${i.id}`} className="font-medium text-navy-800 hover:underline">{i.invoice_no ?? "Draft"}</Link>
+                        <div className="text-xs text-slate-500">{formatDate(i.invoice_date)}{i.kind === "proforma" && " · proforma"}</div>
+                      </Td>
                       <Td className="text-right"><Money value={i.total} /></Td>
-                      <Td><PaymentStatusBadge status={i.payment.status} /></Td>
+                      <Td>
+                        {i.status === "draft" ? <Badge>Draft</Badge> : i.status === "cancelled" ? <Badge tone="red">Cancelled</Badge> : i.kind === "proforma" ? <Badge tone="orange">Proforma</Badge> : <PaymentStatusBadge status={i.payment.status} />}
+                      </Td>
                     </tr>
                   ))}
                 </tbody>
               </Table>
             )}
+            {canFinance && order.status !== "cancelled" && (
+              <CardBody className="flex flex-wrap gap-2">
+                <Link href={`/invoices/new?order=${order.id}`} className={buttonClass("primary", "sm")}>Create invoice</Link>
+                <Link href={`/invoices/new?order=${order.id}&kind=proforma`} className={buttonClass("secondary", "sm")}>Create proforma</Link>
+              </CardBody>
+            )}
+            {f.invoices.length === 0 && !canFinance && <EmptyState title="No invoice yet" />}
           </div>
         </Card>
       </div>

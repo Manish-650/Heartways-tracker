@@ -33,6 +33,8 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
   ]);
   const orders = (data ?? []) as (Order & { client: { company_name: string } })[];
   let fin = await loadOrderFinancials(supabase, orders);
+  const noCosts = fin.filter((f) => f.costsExcluded);
+  fin = fin.filter((f) => !f.costsExcluded);
   if (sp.basis === "final") fin = fin.filter((f) => f.profit.basis === "final");
   if (sp.basis === "estimated") fin = fin.filter((f) => f.profit.basis === "estimated");
   const general = ((ohRows ?? []) as OverheadRow[]).filter((r) => !r.cancelled);
@@ -70,6 +72,11 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
         <StatCard label="Gross margin" value={formatPct(pct(b.gross, b.sales))} sub={`net ${formatPct(pct(b.net, b.sales))}`} />
       </div>
 
+      {noCosts.length > 0 && (
+        <p className="mb-4 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-600">
+          {noCosts.length} order{noCosts.length === 1 ? "" : "s"} in this period ({formatINR(sum(noCosts.map((f) => f.profit.sellingValue)))} sales) {noCosts.length === 1 ? "has" : "have"} no purchase or shipping costs entered yet, so {noCosts.length === 1 ? "it's" : "they're"} left out of these figures. Add the costs on each order to include {noCosts.length === 1 ? "it" : "them"}.
+        </p>
+      )}
       <Card className="mb-5">
         <CardHeader title="Profit by order" description="Estimated until every product is fully bought and its shipping cost is final." />
         {fin.length === 0 ? (

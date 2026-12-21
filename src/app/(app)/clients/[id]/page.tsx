@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Pencil } from "lucide-react";
 import { Money } from "@/components/money";
-import { OrderStatusBadge, PaymentStatusBadge } from "@/components/status";
+import { OrderStatusBadge, PaymentStatusBadge, ProfitCell } from "@/components/status";
 import { Badge, buttonClass, Card, CardBody, CardHeader, EmptyState, PageHeader, StatCard, Table, Td, Th } from "@/components/ui";
 import { loadOrderFinancials } from "@/lib/data/financials";
 import { STATE_CODES } from "@/lib/finance/gst";
@@ -23,10 +23,11 @@ export default async function ClientProfile({ params }: { params: Promise<{ id: 
   const live = fin.filter((f) => f.order.status !== "cancelled");
 
   const totalSales = sum(live.map((f) => f.profit.sellingValue));
-  const totalProfit = sum(live.map((f) => f.profit.grossProfit));
+  const totalProfit = sum(live.filter((f) => !f.costsExcluded).map((f) => f.profit.grossProfit));
+  const noCosts = live.filter((f) => f.costsExcluded).length;
   const received = sum(live.map((f) => f.received));
   const outstanding = sum(live.map((f) => f.outstanding));
-  const anyEstimated = live.some((f) => f.profit.basis === "estimated");
+  const anyEstimated = live.some((f) => !f.costsExcluded && f.profit.basis === "estimated");
   const invoices = fin.flatMap((f) => f.invoices.map((i) => ({ ...i, order_no: f.order.order_no })));
 
   return (
@@ -46,7 +47,7 @@ export default async function ClientProfile({ params }: { params: Promise<{ id: 
       <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-5">
         <StatCard label="Total orders" value={String(fin.length)} />
         <StatCard label="Sales (ex-GST)" value={formatINR(totalSales)} />
-        <StatCard label="Gross profit" value={formatINR(totalProfit)} tone={totalProfit.isNegative() ? "red" : "green"} sub={anyEstimated ? "Includes estimates" : undefined} />
+        <StatCard label="Gross profit" value={formatINR(totalProfit)} tone={totalProfit.isNegative() ? "red" : "green"} sub={[anyEstimated && "includes estimates", noCosts && `${noCosts} without costs left out`].filter(Boolean).join(" · ") || undefined} />
         <StatCard label="Payments received" value={formatINR(received)} tone="green" />
         <StatCard label="Outstanding" value={formatINR(outstanding)} tone={outstanding.gt(0) ? "orange" : "neutral"} />
       </div>
@@ -92,8 +93,7 @@ export default async function ClientProfile({ params }: { params: Promise<{ id: 
                       <Td><OrderStatusBadge status={f.order.status} /></Td>
                       <Td className="text-right"><Money value={f.profit.sellingValue} /></Td>
                       <Td className="text-right">
-                        <Money value={f.profit.grossProfit} profit />
-                        {f.profit.basis === "estimated" && <div className="text-[11px] text-amber-700">estimated</div>}
+                        <ProfitCell excluded={f.costsExcluded} value={f.profit.grossProfit} basis={f.profit.basis} />
                       </Td>
                     </tr>
                   ))}
@@ -104,7 +104,7 @@ export default async function ClientProfile({ params }: { params: Promise<{ id: 
           <Card>
             <CardHeader title="Invoice history" />
             {invoices.length === 0 ? (
-              <EmptyState title="No invoices yet" body="Invoices arrive in Milestone 4." />
+              <EmptyState title="No invoices yet" body="Create one from an order page." />
             ) : (
               <Table>
                 <thead>
@@ -118,10 +118,10 @@ export default async function ClientProfile({ params }: { params: Promise<{ id: 
                 <tbody>
                   {invoices.map((i) => (
                     <tr key={i.id}>
-                      <Td>{i.invoice_no ?? <Badge>Draft</Badge>}<div className="text-xs text-slate-500">{formatDate(i.invoice_date)}</div></Td>
+                      <Td><Link href={`/invoices/${i.id}`} className="font-medium text-navy-800 hover:underline">{i.invoice_no ?? "Draft"}</Link><div className="text-xs text-slate-500">{formatDate(i.invoice_date)}{i.kind === "proforma" && " · proforma"}</div></Td>
                       <Td>{i.order_no}</Td>
                       <Td className="text-right"><Money value={i.total} /></Td>
-                      <Td>{i.status === "cancelled" ? <Badge tone="red">Cancelled</Badge> : <PaymentStatusBadge status={i.payment.status} />}</Td>
+                      <Td>{i.status === "cancelled" ? <Badge tone="red">Cancelled</Badge> : i.status === "draft" ? <Badge>Draft</Badge> : i.kind === "proforma" ? <Badge tone="orange">Proforma</Badge> : <PaymentStatusBadge status={i.payment.status} />}</Td>
                     </tr>
                   ))}
                 </tbody>

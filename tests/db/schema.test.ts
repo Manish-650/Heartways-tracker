@@ -97,7 +97,7 @@ run("database schema", () => {
       expect(s).toEqual({ company_name: "HEARTWAYS INNOVATIONS LLP", gstin: "", state_code: "03", bank_account_no: "" });
       const cl = (await c.query("select company_name, gstin, invoice_series from clients")).rows;
       expect(cl).toEqual([{ company_name: "Example Client Pvt Ltd", gstin: "27AAACE1234F1Z5", invoice_series: "M" }]);
-      const ser = (await c.query("select last_number from invoice_series where series='M' and fy='2026-27'")).rows[0];
+      const ser = (await c.query("select last_number from invoice_series where series='M' and fy='ALL'")).rows[0];
       expect(ser.last_number).toBe(18);
     });
   });
@@ -190,8 +190,15 @@ run("database schema", () => {
       as(OWNER, async (c) => (await c.query("select public.issue_invoice($1) n", [b])).rows[0].n, { commit: true }),
     ]);
     expect([na, nb].sort()).toEqual(["2026-27/M/19", "2026-27/M/20"]);
+    // Default: one running number across financial years (2026-27/M/20 → 2027-28/M/21)
     const nn = await as(OWNER, async (c) => (await c.query("select public.issue_invoice($1) n", [nextFy])).rows[0].n, { commit: true });
-    expect(nn).toBe("2027-28/M/1");
+    expect(nn).toBe("2027-28/M/21");
+    // Optional yearly restart
+    await superuser((c) => c.query("update company_settings set invoice_number_reset_yearly = true"));
+    const y = await mk("2027-05-01");
+    const ny = await as(OWNER, async (c) => (await c.query("select public.issue_invoice($1) n", [y])).rows[0].n, { commit: true });
+    expect(ny).toBe("2027-28/M/1");
+    await superuser((c) => c.query("update company_settings set invoice_number_reset_yearly = false"));
 
     await expect(as(OWNER, (c) => c.query("select public.issue_invoice($1)", [a]))).rejects.toThrow(/already issued/);
   });
@@ -307,5 +314,33 @@ run("database schema", () => {
     const sid = await as(OWNER, async (c) =>
       (await c.query("select public.save_shipment(null, $1) id", [{ provider: "X", total_cost_inr: 100, items: [{ order_item_id: item, quantity: 1, unit_weight_kg: null }] }])).rows[0].id, { commit: true });
     await expect(as(OWNER, (c) => c.query("select public.finalise_shipment($1, $2)", [sid, JSON.stringify([{ order_item_id: item, allocated_cost_inr: 100 }])]))).rejects.toThrow(/needs a weight/);
+  });
+
+  it("invoice drafts: saved atomically, must add up, payments only once issued, cancel needs payments reversed", async () => {
+    const item = await as(OWNER, async (c) => (await c.query("select id from order_items where order_id=$1 limit 1", [orderId])).rows[0].id);
+    const line = { order_item_id: item, description: "MCIO adapter", hsn_code: "84733030", uom: "Nos", quantity: 8, rate: 9700, amount: 77600, discount: 0, taxable_amount: 77600, gst_rate: 18, cgst: 0, sgst: 0, igst: 13968, total: 91568 };
+    const head = { series: "M", order_id: orderId, client_id: clientId, kind: "tax_invoice", invoice_date: "2026-12-22", tax_type: "inter_state",
+      amount: 77600, discount: 0, taxable_amount: 77600, cgst: 0, sgst: 0, igst: 13968, total: 91568, lines: [line] };
+
+    // totals that don't add up are refused
+    await expect(as(OWNER, (c) => c.query("select public.save_invoice_draft(null, $1)", [{ ...head, total: 91000 }]))).rejects.toThrow(/do not add up/);
+    // staff without finance permission can't create invoices
+    await expect(as(STAFF, (c) => c.query("select public.save_invoice_draft(null, $1)", [head]))).rejects.toThrow(/Not allowed/);
+
+    const id = await as(OWNER, async (c) => (await c.query("select public.save_invoice_draft(null, $1) id", [head])).rows[0].id, { commit: true });
+    // freight + its GST must be reflected in the header
+    await as(OWNER, (c) => c.query("select public.save_invoice_draft($1, $2)", [id, { ...head, freight_inr: 100, igst: 13986, total: 91686 }]), { commit: true });
+    const t = await as(OWNER, async (c) => (await c.query("select total, igst, (select count(*)::int from invoice_lines where invoice_id=$1) n from invoices where id=$1", [id])).rows[0]);
+    expect(t).toEqual({ total: "91686.00", igst: "13986.00", n: 1 });
+
+    await expect(as(OWNER, (c) => c.query("insert into payments (invoice_id, amount) values ($1, 100)", [id]))).rejects.toThrow(/issued invoice/);
+    const no = await as(OWNER, async (c) => (await c.query("select public.issue_invoice($1) n", [id])).rows[0].n, { commit: true });
+    expect(no).toBe("2026-27/M/22");
+    await expect(as(OWNER, (c) => c.query("select public.save_invoice_draft($1, $2)", [id, head]))).rejects.toThrow(/Only draft/);
+
+    const pid = await as(OWNER, async (c) => (await c.query("insert into payments (invoice_id, amount) values ($1, 1000) returning id", [id])).rows[0].id, { commit: true });
+    await expect(as(OWNER, (c) => c.query("update invoices set status='cancelled' where id=$1", [id]))).rejects.toThrow(/Reverse them/);
+    await as(OWNER, (c) => c.query("insert into payments (invoice_id, amount, kind, reverses_payment_id) values ($1, -1000, 'reversal', $2)", [id, pid]), { commit: true });
+    await as(OWNER, (c) => c.query("update invoices set status='cancelled', cancel_reason='test' where id=$1", [id]), { commit: true });
   });
 });

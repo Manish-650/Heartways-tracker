@@ -15,6 +15,9 @@ export interface InvoiceRow {
   invoice_date: string;
   due_date: string | null;
   status: "draft" | "issued" | "sent" | "cancelled";
+  kind: "tax_invoice" | "proforma";
+  advance_inr: string;
+  sent_at: string | null;
   taxable_amount: string;
   cgst: string;
   sgst: string;
@@ -36,6 +39,8 @@ export interface OrderFinancials {
   outstanding: string;
   suggestedStatus: OrderStatus;
   shippedQty: Record<string, string>;
+  /** Purchase/shipping costs not entered yet (e.g. imported history): leave out of profit totals. */
+  costsExcluded: boolean;
 }
 
 /**
@@ -55,7 +60,7 @@ export async function loadOrderFinancials(supabase: SupabaseClient, orders: Orde
     itemIds.length ? supabase.from("purchases").select("*").in("order_item_id", itemIds) : Promise.resolve({ data: [] }),
     itemIds.length ? supabase.from("shipment_items").select("*").in("order_item_id", itemIds) : Promise.resolve({ data: [] }),
     supabase.from("overheads").select("order_id, amount_inr, cancelled").in("order_id", orderIds),
-    supabase.from("invoices").select("id, invoice_no, order_id, client_id, invoice_date, due_date, status, taxable_amount, cgst, sgst, igst, total").in("order_id", orderIds),
+    supabase.from("invoices").select("id, invoice_no, order_id, client_id, invoice_date, due_date, status, kind, advance_inr, sent_at, taxable_amount, cgst, sgst, igst, total").in("order_id", orderIds),
   ]);
   const purchases = (purchasesRes.data ?? []) as Purchase[];
   const shipItemsForOrders = (shipItemsRes.data ?? []) as ShipmentItem[];
@@ -99,11 +104,13 @@ export async function loadOrderFinancials(supabase: SupabaseClient, orders: Orde
       .filter((i) => i.order_id === order.id)
       .map((inv) => ({
         ...inv,
-        payment: paymentSummary(inv.total, (payRows ?? []).filter((p) => p.invoice_id === inv.id), inv.due_date, today),
+        payment: paymentSummary(inv.total, (payRows ?? []).filter((p) => p.invoice_id === inv.id), inv.due_date, today, inv.advance_inr),
       }));
-    const live = oInv.filter((i) => i.status === "issued" || i.status === "sent");
-    const invoicedTotal = sum(live.map((i) => i.total));
-    const received = sum(live.map((i) => i.payment.received));
+    const issued = oInv.filter((i) => i.status === "issued" || i.status === "sent");
+    // Sales = tax invoices only. Money received = every payment on the order, including advances paid
+    // against a proforma (which the tax invoice then shows as "Advance received").
+    const invoicedTotal = sum(issued.filter((i) => i.kind !== "proforma").map((i) => i.total));
+    const received = sum(issued.map((i) => i.payment.received));
 
     const purchasedQty = (id: string) => sum(oPurch.filter((p) => p.order_item_id === id && p.status !== "cancelled").map((p) => p.quantity));
     const inTransit = shipments.some((s) => s.status === "in_transit" && allShipItems.some((l) => l.shipment_id === s.id && oItems.some((i) => i.id === l.order_item_id)));
@@ -111,7 +118,7 @@ export async function loadOrderFinancials(supabase: SupabaseClient, orders: Orde
       quotationConfirmed: order.quotation_confirmed,
       items: oItems.map((i) => ({ requiredQty: i.quantity, purchasedQty: purchasedQty(i.id), deliveredQty: i.delivered_qty })),
       anyShipmentInTransit: inTransit,
-      invoices: oInv.map((i) => ({ status: i.status, total: i.total, received: i.payment.received })),
+      invoices: oInv.map((i) => ({ status: i.status, kind: i.kind, total: i.total, received: i.payment.received.plus(i.payment.advance) })),
       cancelled: Boolean(order.cancelled_at),
     });
 
@@ -128,6 +135,7 @@ export async function loadOrderFinancials(supabase: SupabaseClient, orders: Orde
       received: received.toFixed(2),
       outstanding: invoicedTotal.minus(received).toFixed(2),
       suggestedStatus,
+      costsExcluded: Boolean(order.costs_not_entered),
     };
   });
 }

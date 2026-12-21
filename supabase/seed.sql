@@ -22,5 +22,6 @@ values ('CL-001', 'Example Client Pvt Ltd', 'Example address, Mumbai', 'Example 
 on conflict do nothing;
 
 -- Example: invoices up to number 18 of the M series were made before the app, so the next one is 19.
-insert into public.invoice_series (series, fy, last_number) values ('M', '2026-27', 18)
+-- 'ALL' = one running number across financial years (the default; see Settings).
+insert into public.invoice_series (series, fy, last_number) values ('M', 'ALL', 18)
 on conflict (series, fy) do update set last_number = greatest(public.invoice_series.last_number, 18);

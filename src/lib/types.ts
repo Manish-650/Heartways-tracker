@@ -58,6 +58,7 @@ export interface Order {
   status: OrderStatus;
   status_overridden: boolean;
   quotation_confirmed: boolean;
+  costs_not_entered?: boolean;
   notes: string | null;
   completed_at: string | null;
   cancelled_at: string | null;
@@ -154,6 +155,7 @@ export interface CompanySettings {
   fy_start_month: number;
   invoice_number_pattern: string;
   invoice_seq_padding: number;
+  invoice_number_reset_yearly: boolean;
   invoice_terms: string;
   default_payment_terms: string;
   default_payment_days: number;

@@ -9,23 +9,30 @@ export interface PaymentRecord {
 
 export interface PaymentSummary {
   total: Decimal;
+  /** Advance already received before this invoice (printed on it and deducted). */
+  advance: Decimal;
+  /** Payments recorded against this invoice (net of reversals). */
   received: Decimal;
+  /** Payable after the advance: total − advance. */
+  payable: Decimal;
   balance: Decimal;
   status: PaymentStatus;
   overpaid: boolean;
 }
 
-/** Outstanding = invoice total − net successful payments (reversals are negative entries). */
-export function paymentSummary(invoiceTotal: Num, payments: PaymentRecord[], dueDate: string | null, today: string): PaymentSummary {
+/** Outstanding = invoice total − advance − net payments (reversals are negative entries). */
+export function paymentSummary(invoiceTotal: Num, payments: PaymentRecord[], dueDate: string | null, today: string, advance: Num = 0): PaymentSummary {
   const total = r2(invoiceTotal);
+  const adv = r2(advance);
   const received = sum(payments.map((p) => p.amount));
-  const balance = total.minus(received);
+  const payable = total.minus(adv);
+  const balance = payable.minus(received);
   let status: PaymentStatus;
   if (balance.lte(0)) status = "fully_paid";
   else if (dueDate && today > dueDate) status = "overdue";
-  else if (received.gt(0)) status = "partially_paid";
+  else if (received.gt(0) || adv.gt(0)) status = "partially_paid";
   else status = "unpaid";
-  return { total, received, balance, status, overpaid: balance.isNegative() };
+  return { total, advance: adv, received, payable, balance, status, overpaid: balance.isNegative() };
 }
 
 export const ORDER_STATUSES = [
@@ -63,7 +70,8 @@ export interface OrderFacts {
   quotationConfirmed: boolean;
   items: { requiredQty: Num; purchasedQty: Num; deliveredQty: Num }[];
   anyShipmentInTransit: boolean;
-  invoices: { status: "draft" | "issued" | "sent" | "cancelled"; total: Num; received: Num }[];
+  /** received = payments + advance on that invoice. Proformas are ignored: they aren't sales. */
+  invoices: { status: "draft" | "issued" | "sent" | "cancelled"; kind?: "tax_invoice" | "proforma"; total: Num; received: Num }[];
   cancelled: boolean;
 }
 
@@ -78,7 +86,7 @@ export function deriveOrderStatus(f: OrderFacts): OrderStatus {
   const allPurchased = items.length > 0 && items.every((i) => d(i.purchasedQty).gte(d(i.requiredQty)));
   const anyPurchased = items.some((i) => d(i.purchasedQty).gt(0));
   const allDelivered = items.length > 0 && items.every((i) => d(i.deliveredQty).gte(d(i.requiredQty)));
-  const live = f.invoices.filter((i) => i.status !== "cancelled");
+  const live = f.invoices.filter((i) => i.status !== "cancelled" && i.kind !== "proforma");
   const issued = live.filter((i) => i.status === "issued" || i.status === "sent");
   const sent = live.filter((i) => i.status === "sent");
   const billed = sum(issued.map((i) => i.total));

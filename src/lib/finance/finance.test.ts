@@ -363,3 +363,26 @@ describe("formatting and dates", () => {
     expect(amountInWords(12345678.5)).toBe("Indian Rupees One Crore Twenty Three Lakh Forty Five Thousand Six Hundred Seventy Eight and Fifty Paise Only");
   });
 });
+
+describe("advances and proformas (as on invoices 2025-26/M/01 and /02)", () => {
+  it("an advance printed on the tax invoice reduces what's payable", () => {
+    const r = paymentSummary(769950, [], null, "2026-04-01", 65250);
+    expect(s(r.payable)).toBe("704700.00");
+    expect(r.status).toBe("partially_paid");
+    const paid = paymentSummary(769950, [{ amount: 704700 }], null, "2026-04-01", 65250);
+    expect(paid.status).toBe("fully_paid");
+    expect(s(paid.balance)).toBe("0.00");
+  });
+  it("a proforma never counts as an invoice for the order's status", () => {
+    const items = [{ requiredQty: 2, purchasedQty: 2, deliveredQty: 2 }];
+    const base = { quotationConfirmed: true, items, anyShipmentInTransit: false, cancelled: false };
+    expect(deriveOrderStatus({ ...base, invoices: [{ status: "sent", kind: "proforma", total: 100, received: 10 }] })).toBe("delivered");
+    expect(deriveOrderStatus({
+      ...base,
+      invoices: [
+        { status: "sent", kind: "proforma", total: 100, received: 10 },
+        { status: "sent", kind: "tax_invoice", total: 100, received: 100 },
+      ],
+    })).toBe("completed");
+  });
+});
